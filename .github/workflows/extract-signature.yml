@@ -1,0 +1,70 @@
+name: Extract APK Signature
+
+on:
+  workflow_dispatch:
+    inputs:
+      apk_choice:
+        description: '📦 اختر ملف APK'
+        required: true
+        type: choice
+        options:
+          - 'apks/app1.apk'
+          - 'apks/app2.apk'
+          - '⚠️ ملف آخر (اكتبه يدوياً)'
+      custom_path:
+        description: '📝 أو اكتب المسار يدوياً (اختياري)'
+        required: false
+        type: string
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: ☕ Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: 🔧 Install apksigner
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq apksigner unzip
+
+      - name: 🔍 تحديد الملف
+        id: find
+        run: |
+          # إذا كتب المستخدم مساراً مخصصاً
+          if [ -n "${{ github.event.inputs.custom_path }}" ]; then
+            APK="${{ github.event.inputs.custom_path }}"
+          elif [ "${{ github.event.inputs.apk_choice }}" != "⚠️ ملف آخر (اكتبه يدوياً)" ]; then
+            APK="${{ github.event.inputs.apk_choice }}"
+          else
+            # البحث عن أول APK موجود
+            APK=$(find . -name "*.apk" -type f | head -n 1)
+          fi
+
+          if [ ! -f "$APK" ]; then
+            echo "❌ الملف غير موجود: $APK"
+            exit 1
+          fi
+
+          echo "apk_path=$APK" >> $GITHUB_OUTPUT
+          echo "✅ الملف: $APK"
+
+      - name: 📜 استخراج التوقيع
+        run: |
+          APK="${{ steps.find.outputs.apk_path }}"
+          {
+            echo "📄 الملف: $APK"
+            echo ""
+            apksigner verify --verbose --print-certs "$APK" 2>&1
+          } | tee signature-info.txt
+
+      - name: 📤 رفع التقرير
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-signature-report
+          path: signature-info.txt
