@@ -22,6 +22,18 @@ object PhoneNumberUtils {
         "1", "7"
     )
 
+    private val BIDI_CONTROL_REGEX = Regex("[\\u200B-\\u200F\\u202A-\\u202E\\u2066-\\u2069\\uFEFF]")
+    private val SAUDI_MOBILE_NATIONAL_REGEX = Regex("^5[013-9]\\d{7}$")
+    private val SAUDI_LANDLINE_NATIONAL_REGEX = Regex("^1[1-7]\\d{7}$")
+
+    /**
+     * Strips invisible Unicode bidi/isolation/zero-width control characters that WhatsApp
+     * and RTL Android locales commonly wrap around phone numbers (e.g. LRI/PDI, LRM/RLM).
+     */
+    fun stripBidiAndControls(phone: String): String {
+        return BIDI_CONTROL_REGEX.replace(phone, "").trim()
+    }
+
     /**
      * Converts Arabic-Indic / Eastern Arabic numerals to ASCII digits,
      * then strips any non-digit character.
@@ -39,12 +51,35 @@ object PhoneNumberUtils {
     }
 
     /**
+     * Converts Arabic-Indic / Eastern Arabic digits to ASCII digits while preserving
+     * an explicit leading '+' prefix after stripping invisible bidi/control markers.
+     */
+    fun cleanNumberPreservingPlus(phone: String): String {
+        val stripped = stripBidiAndControls(phone)
+        val hasPlus = stripped.startsWith("+")
+        val digits = cleanNumber(stripped)
+        if (digits.isEmpty()) return ""
+        return if (hasPlus) "+$digits" else digits
+    }
+
+    /**
+     * Returns a clean dialable/WhatsApp-ready string for storage in CRM & native contacts.
+     * International numbers (explicit '+...', '00...', or detected cc like 966/967) are
+     * normalized to '+<cc><national>' without mistaken trunk zeros; local numbers remain clean digits.
+     */
+    fun formatForStorage(phone: String): String {
+        val (cc, national) = extractCountryCodeAndNational(phone)
+        if (national.isEmpty()) return ""
+        return if (cc != null) "+$cc$national" else cleanNumber(stripBidiAndControls(phone))
+    }
+
+    /**
      * Extracts an explicit country code (if present via '+', '00', or full international digit length)
      * paired with the remaining national significant digits (without leading trunk '0').
      */
     fun extractCountryCodeAndNational(phone: String): Pair<String?, String> {
-        val trimmed = phone.trim()
-        val hasPlusPrefix = trimmed.startsWith("+") || trimmed.startsWith("\u200E+") || trimmed.startsWith("\u200F+") || trimmed.startsWith("\u202A+")
+        val trimmed = stripBidiAndControls(phone)
+        val hasPlusPrefix = trimmed.startsWith("+")
         var digits = cleanNumber(trimmed)
         if (digits.isEmpty()) return null to ""
 
@@ -62,6 +97,15 @@ object PhoneNumberUtils {
                 national = national.substring(1)
             }
             return "967" to national
+        }
+
+        // Always detect Saudi Arabia (966) when length >= 10 (e.g. 966501234567, 9660501234567, 966112345678)
+        if (digits.startsWith("966") && digits.length >= 10) {
+            var national = digits.substring(3)
+            while (national.startsWith("0") && national.length >= 8) {
+                national = national.substring(1)
+            }
+            return "966" to national
         }
 
         // For explicit international (+ / 00) OR full-length international numbers (>= 11 digits)
@@ -89,11 +133,18 @@ object PhoneNumberUtils {
     /**
      * Converts a phone number into strict E.164 format (+<cc><national>) when a country code
      * is detected or supplied via [defaultCountryCode].
+     * When using the built-in default ("967"), Saudi local mobiles (05x/5x) and landlines (01x/1x)
+     * are detected as Saudi Arabia (+966) instead of being mistakenly prefixed with +967.
      */
     fun toE164(phone: String, defaultCountryCode: String = "967"): String {
         val (cc, national) = extractCountryCodeAndNational(phone)
         if (national.isEmpty()) return ""
-        val resolvedCc = cc ?: cleanNumber(defaultCountryCode).takeIf { it.isNotEmpty() } ?: return national
+        val fallbackCc = cleanNumber(defaultCountryCode)
+        val resolvedCc = cc ?: when {
+            fallbackCc == "967" && (SAUDI_MOBILE_NATIONAL_REGEX.matches(national) || SAUDI_LANDLINE_NATIONAL_REGEX.matches(national)) -> "966"
+            fallbackCc.isNotEmpty() -> fallbackCc
+            else -> return national
+        }
         return "+$resolvedCc$national"
     }
 

@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import gamalsolutions.gamalprojects.autosavecontactscrm.notifications.NotificationHelper
-import gamalsolutions.gamalprojects.autosavecontactscrm.receivers.ServiceRestartReceiver
 import gamalsolutions.gamalprojects.autosavecontactscrm.services.AutoSaveForegroundService
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -65,7 +64,7 @@ class ForegroundServicePersistenceTest {
     }
 
     @Test
-    fun `service remains enabled onTaskRemoved schedules restart alarm and only stops on explicit stop`() {
+    fun `service relies on START_STICKY without forced restart alarms or broadcasts`() {
         val controller = Robolectric.buildService(AutoSaveForegroundService::class.java)
         val service = controller.create().get()
 
@@ -78,30 +77,23 @@ class ForegroundServicePersistenceTest {
         assertNotNull(shadowService.lastForegroundNotification)
         assertEquals(NotificationHelper.NOTIFICATION_ID_FOREGROUND, shadowService.lastForegroundNotificationId)
 
-        // Swiping app from recents triggers onTaskRemoved -> schedules restart alarm & keeps monitoring enabled
+        // Swiping app from recents keeps monitoring enabled WITHOUT scheduling AlarmManager forced restarts
         service.onTaskRemoved(Intent(Intent.ACTION_MAIN))
         assertTrue(AutoSaveForegroundService.isMonitoringEnabled(context))
 
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val shadowAlarmManager = Shadows.shadowOf(alarmManager)
-        assertNotNull(shadowAlarmManager.nextScheduledAlarm)
+        assertNull(shadowAlarmManager.nextScheduledAlarm)
 
-        // Simulating ServiceRestartReceiver firing while service is down restores service
+        // onDestroy clears isRunning and sends NO forced restart broadcast or alarm
         val shadowApp = Shadows.shadowOf(context as android.app.Application)
-        shadowApp.clearStartedServices()
+        shadowApp.clearBroadcastIntents()
 
         service.onDestroy()
         assertFalse(AutoSaveForegroundService.isRunning)
         assertTrue(AutoSaveForegroundService.isMonitoringEnabled(context))
-
-        val restartReceiver = ServiceRestartReceiver()
-        restartReceiver.onReceive(
-            context,
-            Intent(AutoSaveForegroundService.ACTION_RESTART_MONITORING)
-        )
-        val restartedIntent = shadowApp.nextStartedService
-        assertNotNull(restartedIntent)
-        assertEquals(AutoSaveForegroundService::class.java.name, restartedIntent!!.component?.className)
+        assertNull(shadowAlarmManager.nextScheduledAlarm)
+        assertTrue(shadowApp.broadcastIntents.isEmpty())
 
         // Explicit user stop clears monitoring flag and returns START_NOT_STICKY
         val stopController = Robolectric.buildService(AutoSaveForegroundService::class.java).create()
@@ -115,12 +107,5 @@ class ForegroundServicePersistenceTest {
         assertEquals(Service.START_NOT_STICKY, stopResult)
         assertFalse(AutoSaveForegroundService.isMonitoringEnabled(context))
         assertFalse(AutoSaveForegroundService.isRunning)
-
-        shadowApp.clearStartedServices()
-        restartReceiver.onReceive(
-            context,
-            Intent(AutoSaveForegroundService.ACTION_RESTART_MONITORING)
-        )
-        assertNull(shadowApp.nextStartedService)
     }
 }

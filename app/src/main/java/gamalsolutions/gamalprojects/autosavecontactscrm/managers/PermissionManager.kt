@@ -1,34 +1,28 @@
 package gamalsolutions.gamalprojects.autosavecontactscrm.managers
 
+import android.app.role.RoleManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
-import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.content.ContextCompat
-import gamalsolutions.gamalprojects.autosavecontactscrm.services.ContactAccessibilityService
 import gamalsolutions.gamalprojects.autosavecontactscrm.services.NotificationListenerServiceImpl
 
 object PermissionManager {
 
-    // Runtime permissions
+    // Safe runtime permissions only (no Call Log, Phone State, or SMS permissions)
     val RUNTIME_PERMISSIONS = buildList {
         add(android.Manifest.permission.READ_CONTACTS)
         add(android.Manifest.permission.WRITE_CONTACTS)
-        add(android.Manifest.permission.READ_PHONE_STATE)
-        add(android.Manifest.permission.READ_CALL_LOG)
-        add(android.Manifest.permission.RECEIVE_SMS)
-        add(android.Manifest.permission.READ_SMS)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             add(android.Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 
     /**
-     * Checks if all runtime permissions are granted.
+     * Checks if all safe runtime permissions are granted.
      */
     fun hasAllRuntimePermissions(context: Context): Boolean {
         return RUNTIME_PERMISSIONS.all { permission ->
@@ -71,65 +65,48 @@ object PermissionManager {
         val intent = Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS").apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(intent)
+        try {
+            context.startActivity(intent)
+        } catch (_: Exception) {
+        }
     }
 
     /**
-     * Checks if our Accessibility Service is active.
+     * Checks whether the app holds the Call Screening role (Android 10+ / API 29+).
      */
-    fun isAccessibilityServiceEnabled(context: Context): Boolean {
-        val expectedComponentName = ComponentName(context, ContactAccessibilityService::class.java)
-        val enabledServicesSetting = Settings.Secure.getString(
-            context.contentResolver,
-            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-        ) ?: return false
-
-        val colonSplitter = enabledServicesSetting.split(":")
-        for (component in colonSplitter) {
-            val enabledService = ComponentName.unflattenFromString(component)
-            if (enabledService != null && enabledService == expectedComponentName) {
-                return true
-            }
+    fun isCallScreeningRoleHeld(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roleManager = context.getSystemService(RoleManager::class.java) ?: return false
+            return roleManager.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING) &&
+                roleManager.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)
         }
         return false
     }
 
     /**
-     * Prompts the user to enable Accessibility settings.
+     * Returns an Intent requesting the Call Screening role on Android 10+ (API 29+),
+     * or null when not supported on the current device/OS version.
      */
-    fun openAccessibilitySettings(context: Context) {
-        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+    fun createCallScreeningRoleIntent(context: Context): Intent? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roleManager = context.getSystemService(RoleManager::class.java) ?: return null
+            if (roleManager.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING)) {
+                return roleManager.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING)
+            }
+        }
+        return null
+    }
+
+    /**
+     * Opens system Default Apps settings as a fallback for call screening role selection.
+     */
+    fun openDefaultAppsSettings(context: Context) {
+        val intent = Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(intent)
-    }
-
-    /**
-     * Checks if the app is ignored from Battery Optimization.
-     */
-    fun isIgnoringBatteryOptimization(context: Context): Boolean {
-        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            pm.isIgnoringBatteryOptimizations(context.packageName)
-        } else {
-            true
-        }
-    }
-
-    /**
-     * Requests ignoring Battery Optimization.
-     */
-    fun requestIgnoreBatteryOptimization(context: Context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                data = Uri.parse("package:${context.packageName}")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            try {
-                context.startActivity(intent)
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
+        try {
+            context.startActivity(intent)
+        } catch (_: Exception) {
         }
     }
 }

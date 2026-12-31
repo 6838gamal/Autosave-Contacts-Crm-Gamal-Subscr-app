@@ -5,17 +5,17 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import gamalsolutions.gamalprojects.autosavecontactscrm.database.AppDatabase
 import gamalsolutions.gamalprojects.autosavecontactscrm.database.Contact
+import gamalsolutions.gamalprojects.autosavecontactscrm.managers.PermissionManager
 import gamalsolutions.gamalprojects.autosavecontactscrm.managers.WhatsAppMonitoringConfig
 import gamalsolutions.gamalprojects.autosavecontactscrm.presentation.matchesContactFilter
 import gamalsolutions.gamalprojects.autosavecontactscrm.repositories.ContactsRepository
-import gamalsolutions.gamalprojects.autosavecontactscrm.services.ContactAccessibilityService
+import gamalsolutions.gamalprojects.autosavecontactscrm.services.CrmCallScreeningService
 import gamalsolutions.gamalprojects.autosavecontactscrm.services.NotificationListenerServiceImpl
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -44,6 +44,17 @@ class WhatsAppSeparationTest {
     @After
     fun tearDown() {
         db.close()
+    }
+
+    @Test
+    fun `runtime permissions contain only safe contacts and notification permissions`() {
+        val perms = PermissionManager.RUNTIME_PERMISSIONS
+        assertTrue(perms.contains(android.Manifest.permission.READ_CONTACTS))
+        assertTrue(perms.contains(android.Manifest.permission.WRITE_CONTACTS))
+        assertFalse(perms.contains(android.Manifest.permission.READ_CALL_LOG))
+        assertFalse(perms.contains(android.Manifest.permission.READ_PHONE_STATE))
+        assertFalse(perms.contains(android.Manifest.permission.RECEIVE_SMS))
+        assertFalse(perms.contains(android.Manifest.permission.READ_SMS))
     }
 
     @Test
@@ -99,44 +110,38 @@ class WhatsAppSeparationTest {
     }
 
     @Test
-    fun `accessibility capture respects independent app toggles while preserving dialer`() = runTest {
+    fun `call screening service saves incoming and outgoing numbers and deduplicates repeats`() = runTest {
         val repo = ContactsRepository(db)
-        val accessService = Robolectric.buildService(ContactAccessibilityService::class.java).get()
-        accessService.repo = repo
+        val screeningService = Robolectric.buildService(CrmCallScreeningService::class.java).get()
+        screeningService.repo = repo
 
-        WhatsAppMonitoringConfig.setWhatsAppAccessibilityMonitoringEnabled(context, true)
-        WhatsAppMonitoringConfig.setWhatsAppBusinessAccessibilityMonitoringEnabled(context, false)
+        val savedIncoming = screeningService.handleCallScreeningSync(
+            phoneNumber = "+966 50 123 4567",
+            sourceLabel = CrmCallScreeningService.SOURCE_INCOMING_CALL
+        )
+        assertTrue(savedIncoming)
 
-        val w4bSkipped = accessService.processAccessibilityTextsSync(
-            packageName = WhatsAppMonitoringConfig.PKG_WHATSAPP_BUSINESS,
-            texts = listOf("+967777888111")
+        // Duplicate within 60 seconds should be ignored
+        val duplicateIncoming = screeningService.handleCallScreeningSync(
+            phoneNumber = "+966501234567",
+            sourceLabel = CrmCallScreeningService.SOURCE_INCOMING_CALL
         )
-        assertEquals(0, w4bSkipped)
+        assertFalse(duplicateIncoming)
 
-        val waCaptured = accessService.processAccessibilityTextsSync(
-            packageName = WhatsAppMonitoringConfig.PKG_WHATSAPP,
-            texts = listOf("+967777888222")
+        val savedOutgoing = screeningService.handleCallScreeningSync(
+            phoneNumber = "+967 777 888 999",
+            sourceLabel = CrmCallScreeningService.SOURCE_OUTGOING_CALL
         )
-        assertEquals(1, waCaptured)
+        assertTrue(savedOutgoing)
 
-        // Dialer monitoring remains unaffected when both WhatsApp accessibility flags are toggled off
-        WhatsAppMonitoringConfig.setWhatsAppAccessibilityMonitoringEnabled(context, false)
-        assertEquals(
-            "مكالمة / الهاتف",
-            WhatsAppMonitoringConfig.resolveAccessibilitySourceIfEnabled(context, "com.android.dialer")
-        )
-        assertNull(
-            WhatsAppMonitoringConfig.resolveAccessibilitySourceIfEnabled(
-                context,
-                WhatsAppMonitoringConfig.PKG_WHATSAPP
-            )
-        )
-        assertNull(
-            WhatsAppMonitoringConfig.resolveAccessibilitySourceIfEnabled(
-                context,
-                WhatsAppMonitoringConfig.PKG_WHATSAPP_BUSINESS
-            )
-        )
+        // Invalid/short handles must be ignored
+        assertFalse(screeningService.handleCallScreeningSync("123", CrmCallScreeningService.SOURCE_CALL))
+        assertFalse(screeningService.handleCallScreeningSync("", CrmCallScreeningService.SOURCE_CALL))
+
+        val contacts = db.contactDao().getAllContactsSync()
+        assertEquals(2, contacts.size)
+        assertNotNull(contacts.find { it.source == CrmCallScreeningService.SOURCE_INCOMING_CALL })
+        assertNotNull(contacts.find { it.source == CrmCallScreeningService.SOURCE_OUTGOING_CALL })
     }
 
     @Test
@@ -155,59 +160,18 @@ class WhatsAppSeparationTest {
             source = WhatsAppMonitoringConfig.SOURCE_WHATSAPP_BUSINESS,
             isSyncedToPhone = true
         )
-        val smsContact = Contact(
+        val callContact = Contact(
             name = "عميل 3",
             phone = "967777300300",
             originalPhone = "+967777300300",
-            source = "رسالة SMS",
+            source = CrmCallScreeningService.SOURCE_INCOMING_CALL,
             isSyncedToPhone = true
         )
 
-        val list = listOf(waContact, w4bContact, smsContact)
+        val list = listOf(waContact, w4bContact, callContact)
         assertEquals(3, list.filter { matchesContactFilter(it, "الكل") }.size)
         assertEquals(listOf(waContact), list.filter { matchesContactFilter(it, "واتساب") })
         assertEquals(listOf(w4bContact), list.filter { matchesContactFilter(it, "واتساب الأعمال") })
-        assertEquals(listOf(smsContact), list.filter { matchesContactFilter(it, "رسالة SMS") })
-    }
-
-    @Test
-    fun `accessibility capture saves Saudi and international numbers including BiDi marks and Arabic digits`() = runTest {
-        val repo = ContactsRepository(db)
-        val accessService = Robolectric.buildService(ContactAccessibilityService::class.java).get()
-        accessService.repo = repo
-
-        WhatsAppMonitoringConfig.setWhatsAppAccessibilityMonitoringEnabled(context, true)
-
-        assertEquals("+966501234567", accessService.extractRawNumberIfValid("+966 50 123 4567"))
-        assertEquals("+966552345678", accessService.extractRawNumberIfValid("\u200E+966 55 234 5678\u200E"))
-        assertEquals("+966541234567", accessService.extractRawNumberIfValid("966541234567"))
-        assertEquals("+966561234567", accessService.extractRawNumberIfValid("00966 56 123 4567"))
-        assertEquals("0571234567", accessService.extractRawNumberIfValid("057 123 4567"))
-        assertEquals("581234567", accessService.extractRawNumberIfValid("581234567"))
-        assertEquals("+966591234567", accessService.extractRawNumberIfValid("+٩٦٦ ٥٩ ١٢٣ ٤٥٦٧"))
-        assertEquals("+971501234567", accessService.extractRawNumberIfValid("+971 50 123 4567"))
-        assertEquals("+201012345678", accessService.extractRawNumberIfValid("+20 10 1234 5678"))
-        assertEquals("+967777123456", accessService.extractRawNumberIfValid("+967 777 123 456"))
-        assertNull(accessService.extractRawNumberIfValid("أحمد محمد"))
-        assertNull(accessService.extractRawNumberIfValid("12:30"))
-        assertNull(accessService.extractRawNumberIfValid("2026"))
-
-        val savedCount = accessService.processAccessibilityTextsSync(
-            packageName = WhatsAppMonitoringConfig.PKG_WHATSAPP,
-            texts = listOf(
-                "\u200E+966 50 111 2222\u200E",
-                "0553334444",
-                "00966565556666",
-                "+٩٦٦ ٥٩ ٧٧٧ ٨٨٨٨",
-                "مرحبا بكم"
-            )
-        )
-        assertEquals(4, savedCount)
-        val savedContacts = db.contactDao().getAllContactsSync()
-        assertEquals(4, savedContacts.size)
-        assertNotNull(savedContacts.find { it.originalPhone == "+966501112222" })
-        assertNotNull(savedContacts.find { it.originalPhone == "0553334444" })
-        assertNotNull(savedContacts.find { it.originalPhone == "+966565556666" })
-        assertNotNull(savedContacts.find { it.originalPhone == "+966597778888" })
+        assertEquals(listOf(callContact), list.filter { matchesContactFilter(it, CrmCallScreeningService.SOURCE_INCOMING_CALL) })
     }
 }

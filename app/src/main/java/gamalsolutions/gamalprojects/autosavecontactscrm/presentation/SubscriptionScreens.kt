@@ -43,6 +43,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
@@ -583,17 +584,16 @@ fun SubscriptionGateScreen(
 
                     if (needsAccountBinding) {
                         Text(
-                            text = tr("البريد الإلكتروني أو رقم الهاتف (لحفظ واستعادة الاشتراك)", "Email or Phone Number (Required for Recovery)"),
+                            text = tr("رقم الهاتف مع مفتاح الدولة (لحفظ واستعادة الاشتراك)", "Phone Number (Required for Recovery)"),
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         val accountFieldHasError = !gateError.isNullOrBlank() && (
-                            gateError!!.contains("البريد") ||
-                                gateError!!.contains("الإيميل") ||
-                                gateError!!.contains("الهاتف") ||
+                            gateError!!.contains("الهاتف") ||
                                 gateError!!.contains("الرقم") ||
+                                gateError!!.contains("الجوال") ||
                                 gateError!!.contains("الحساب") ||
                                 gateError!!.contains("قاعدة البيانات")
                             )
@@ -605,14 +605,14 @@ fun SubscriptionGateScreen(
                             },
                             placeholder = {
                                 Text(
-                                    text = "name@example.com / 9677XXXXXXXX",
+                                    text = "+9677XXXXXXXX",
                                     fontSize = 12.sp,
                                     style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr)
                                 )
                             },
                             leadingIcon = {
                                 Icon(
-                                    imageVector = Icons.Filled.AlternateEmail,
+                                    imageVector = Icons.Filled.Phone,
                                     contentDescription = null,
                                     tint = if (accountFieldHasError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                                 )
@@ -621,6 +621,7 @@ fun SubscriptionGateScreen(
                             isError = accountFieldHasError,
                             textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
                             keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Phone,
                                 imeAction = ImeAction.Next
                             ),
                             shape = RoundedCornerShape(14.dp),
@@ -904,7 +905,7 @@ fun SubscriptionGateScreen(
                             Icon(Icons.Filled.ManageAccounts, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = tr("استعادة الهوية بعد الفورمات (بالإيميل أو الجوال)", "Recover Identity (Email / Phone)"),
+                                text = tr("استعادة الهوية بعد الفورمات (برقم الجوال)", "Recover Identity (Phone Number)"),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )

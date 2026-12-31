@@ -68,7 +68,7 @@ class IdentityRecoveryRepository(
                 authorization = authHeader,
                 apiKey = apiKeyHeader,
                 request = RecoverIdentityRequest(
-                    email = email?.trim()?.lowercase()?.takeIf { it.isNotBlank() },
+                    email = null,
                     phone = phone?.trim()?.takeIf { it.isNotBlank() },
                     currentUserId = currentUserId,
                     androidId = androidId,

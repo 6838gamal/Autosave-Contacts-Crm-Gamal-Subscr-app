@@ -1,19 +1,15 @@
 package gamalsolutions.gamalprojects.autosavecontactscrm.services
 
-import android.app.AlarmManager
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
-import android.os.SystemClock
 import android.util.Log
 import gamalsolutions.gamalprojects.autosavecontactscrm.database.AppDatabase
 import gamalsolutions.gamalprojects.autosavecontactscrm.notifications.NotificationHelper
-import gamalsolutions.gamalprojects.autosavecontactscrm.receivers.ServiceRestartReceiver
 import gamalsolutions.gamalprojects.autosavecontactscrm.repositories.ContactsRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -64,7 +60,6 @@ class AutoSaveForegroundService : Service() {
             isExplicitStop = true
             isRunning = false
             setMonitoringEnabled(this, false)
-            cancelRestartAlarm(this)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 stopForeground(STOP_FOREGROUND_REMOVE)
             } else {
@@ -83,10 +78,9 @@ class AutoSaveForegroundService : Service() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        Log.w("AutoSaveForegroundService", "App task removed from recents; keeping monitoring notification alive.")
+        Log.i("AutoSaveForegroundService", "App task removed from recents; relying on START_STICKY.")
         if (isMonitoringEnabled(applicationContext)) {
             ensureForegroundNotification(latestSavedCount, "رصد مستمر نشط بالخلفية")
-            scheduleRestartAlarm(applicationContext, delayMillis = 600L)
         }
         super.onTaskRemoved(rootIntent)
     }
@@ -95,18 +89,6 @@ class AutoSaveForegroundService : Service() {
         isRunning = false
         serviceScope.cancel()
         Log.d("AutoSaveForegroundService", "Service onDestroy explicitStop=$isExplicitStop")
-        if (!isExplicitStop && isMonitoringEnabled(applicationContext)) {
-            scheduleRestartAlarm(applicationContext, delayMillis = 800L)
-            try {
-                sendBroadcast(
-                    Intent(applicationContext, ServiceRestartReceiver::class.java).apply {
-                        action = ACTION_RESTART_MONITORING
-                    }
-                )
-            } catch (e: Exception) {
-                Log.e("AutoSaveForegroundService", "Failed to send restart broadcast: ${e.message}")
-            }
-        }
         super.onDestroy()
     }
 
@@ -136,10 +118,8 @@ class AutoSaveForegroundService : Service() {
 
     companion object {
         const val ACTION_STOP_SERVICE = "gamalsolutions.gamalprojects.autosavecontactscrm.services.ACTION_STOP_SERVICE"
-        const val ACTION_RESTART_MONITORING = "gamalsolutions.gamalprojects.autosavecontactscrm.ACTION_RESTART_MONITORING"
         private const val PREFS_NAME = "service_monitoring_prefs"
         private const val KEY_MONITORING_ENABLED = "monitoring_enabled"
-        private const val RESTART_REQUEST_CODE = 9042
 
         @Volatile
         var isRunning: Boolean = false
@@ -162,7 +142,6 @@ class AutoSaveForegroundService : Service() {
         fun start(context: Context) {
             val appContext = context.applicationContext
             setMonitoringEnabled(appContext, true)
-            cancelRestartAlarm(appContext)
             startServiceInternal(appContext)
         }
 
@@ -190,7 +169,6 @@ class AutoSaveForegroundService : Service() {
         fun stop(context: Context) {
             val appContext = context.applicationContext
             setMonitoringEnabled(appContext, false)
-            cancelRestartAlarm(appContext)
             try {
                 val intent = Intent(appContext, AutoSaveForegroundService::class.java).apply {
                     action = ACTION_STOP_SERVICE
@@ -198,51 +176,6 @@ class AutoSaveForegroundService : Service() {
                 appContext.startService(intent)
             } catch (e: Exception) {
                 Log.e("ForegroundService", "Cannot stop foreground service: ${e.message}", e)
-            }
-        }
-
-        internal fun scheduleRestartAlarm(context: Context, delayMillis: Long = 600L) {
-            try {
-                val appContext = context.applicationContext
-                val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-                val restartIntent = Intent(appContext, ServiceRestartReceiver::class.java).apply {
-                    action = ACTION_RESTART_MONITORING
-                }
-                val pendingIntent = PendingIntent.getBroadcast(
-                    appContext,
-                    RESTART_REQUEST_CODE,
-                    restartIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-                val triggerAt = SystemClock.elapsedRealtime() + delayMillis
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    alarmManager.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pendingIntent)
-                } else {
-                    alarmManager.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pendingIntent)
-                }
-            } catch (e: Exception) {
-                Log.e("AutoSaveForegroundService", "Unable to schedule restart alarm: ${e.message}")
-            }
-        }
-
-        private fun cancelRestartAlarm(context: Context) {
-            try {
-                val appContext = context.applicationContext
-                val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-                val restartIntent = Intent(appContext, ServiceRestartReceiver::class.java).apply {
-                    action = ACTION_RESTART_MONITORING
-                }
-                val pendingIntent = PendingIntent.getBroadcast(
-                    appContext,
-                    RESTART_REQUEST_CODE,
-                    restartIntent,
-                    PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
-                )
-                if (pendingIntent != null) {
-                    alarmManager.cancel(pendingIntent)
-                    pendingIntent.cancel()
-                }
-            } catch (_: Exception) {
             }
         }
     }

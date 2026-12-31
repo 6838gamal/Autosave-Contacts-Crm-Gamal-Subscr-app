@@ -8,7 +8,7 @@ import android.os.Build
 import android.provider.Settings
 
 /**
- * Manages independent detection, monitoring toggles, and OS-level notification settings
+ * Manages independent detection, notification monitoring toggles, and OS-level notification settings
  * for regular WhatsApp (com.whatsapp) and WhatsApp Business (com.whatsapp.w4b).
  */
 object WhatsAppMonitoringConfig {
@@ -21,9 +21,7 @@ object WhatsAppMonitoringConfig {
 
     private const val PREFS_NAME = "whatsapp_monitoring_prefs"
     private const val KEY_WA_NOTIF = "monitor_whatsapp_notif"
-    private const val KEY_WA_ACCESS = "monitor_whatsapp_access"
     private const val KEY_W4B_NOTIF = "monitor_whatsapp_business_notif"
-    private const val KEY_W4B_ACCESS = "monitor_whatsapp_business_access"
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -65,23 +63,7 @@ object WhatsAppMonitoringConfig {
         prefs(context).edit().putBoolean(KEY_W4B_NOTIF, enabled).apply()
     }
 
-    // --- Independent Accessibility Capture Switches ---
-
-    fun isWhatsAppAccessibilityMonitoringEnabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_WA_ACCESS, true)
-
-    fun setWhatsAppAccessibilityMonitoringEnabled(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean(KEY_WA_ACCESS, enabled).apply()
-    }
-
-    fun isWhatsAppBusinessAccessibilityMonitoringEnabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_W4B_ACCESS, true)
-
-    fun setWhatsAppBusinessAccessibilityMonitoringEnabled(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean(KEY_W4B_ACCESS, enabled).apply()
-    }
-
-    // --- Package Resolution for Services ---
+    // --- Package Resolution for NotificationListenerService ---
 
     fun resolveNotificationSourceIfEnabled(context: Context, packageName: String?): String? {
         return when (packageName) {
@@ -91,35 +73,16 @@ object WhatsAppMonitoringConfig {
         }
     }
 
-    fun resolveAccessibilitySourceIfEnabled(context: Context, packageName: String?): String? {
-        if (packageName.isNullOrBlank()) return null
-        return when {
-            packageName == PKG_WHATSAPP ->
-                if (isWhatsAppAccessibilityMonitoringEnabled(context)) SOURCE_WHATSAPP else null
-            packageName == PKG_WHATSAPP_BUSINESS ->
-                if (isWhatsAppBusinessAccessibilityMonitoringEnabled(context)) SOURCE_WHATSAPP_BUSINESS else null
-            packageName.contains("dialer") || packageName.contains("phone") ->
-                "مكالمة / الهاتف"
-            else -> null
-        }
-    }
-
     // --- Combined OS Permission + Per-App Enable Helpers ---
 
     fun isWhatsAppAnyChannelActive(context: Context): Boolean {
-        val notifOk = PermissionManager.isNotificationListenerEnabled(context) &&
+        return PermissionManager.isNotificationListenerEnabled(context) &&
             isWhatsAppNotificationMonitoringEnabled(context)
-        val accessOk = PermissionManager.isAccessibilityServiceEnabled(context) &&
-            isWhatsAppAccessibilityMonitoringEnabled(context)
-        return notifOk || accessOk
     }
 
     fun isWhatsAppBusinessAnyChannelActive(context: Context): Boolean {
-        val notifOk = PermissionManager.isNotificationListenerEnabled(context) &&
+        return PermissionManager.isNotificationListenerEnabled(context) &&
             isWhatsAppBusinessNotificationMonitoringEnabled(context)
-        val accessOk = PermissionManager.isAccessibilityServiceEnabled(context) &&
-            isWhatsAppBusinessAccessibilityMonitoringEnabled(context)
-        return notifOk || accessOk
     }
 
     /**

@@ -70,3 +70,35 @@
 # ============================================================
 -keep class gamalsolutions.gamalprojects.autosavecontactscrm.network.** { *; }
 -keep class gamalsolutions.gamalprojects.autosavecontactscrm.database.** { *; }
+
+# ============================================================
+# Moshi (Codegen & Reflection Adapters)
+# ============================================================
+-dontwarn com.squareup.moshi.**
+-keep class com.squareup.moshi.** { *; }
+-keep @com.squareup.moshi.JsonClass class * { *; }
+-keep class * extends com.squareup.moshi.JsonAdapter {
+    public <init>(com.squareup.moshi.Moshi);
+}
+-keepclassmembers class ** {
+    @com.squareup.moshi.FromJson <methods>;
+    @com.squareup.moshi.ToJson <methods>;
+    @com.squareup.moshi.Json <fields>;
+}
+-keep class **JsonAdapter { *; }
+
+# ============================================================
+# إبقاء الخدمات والمستقبلات (Services & Receivers)
+# ============================================================
+-keep class gamalsolutions.gamalprojects.autosavecontactscrm.services.** { *; }
+-keep class gamalsolutions.gamalprojects.autosavecontactscrm.receivers.** { *; }
+-keep public class gamalsolutions.gamalprojects.autosavecontactscrm.services.AutoSaveForegroundService { *; }
+-keep public class gamalsolutions.gamalprojects.autosavecontactscrm.services.NotificationListenerServiceImpl { *; }
+-keep public class gamalsolutions.gamalprojects.autosavecontactscrm.services.CrmCallScreeningService { *; }
+-keep public class gamalsolutions.gamalprojects.autosavecontactscrm.services.SubscriptionRefreshJobService { *; }
+-keep public class gamalsolutions.gamalprojects.autosavecontactscrm.receivers.BootReceiver { *; }
+-keep public class * extends android.app.Service
+-keep public class * extends android.app.job.JobService
+-keep public class * extends android.service.notification.NotificationListenerService
+-keep public class * extends android.telecom.CallScreeningService
+-keep public class * extends android.content.BroadcastReceiver

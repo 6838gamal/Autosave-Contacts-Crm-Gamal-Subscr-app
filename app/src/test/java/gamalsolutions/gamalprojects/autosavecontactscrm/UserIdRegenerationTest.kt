@@ -258,8 +258,8 @@ class UserIdRegenerationTest {
         }
 
         val repo = SubscriptionRepository(db, apiServiceOverride = api)
-        val activation = repo.activateSubscriptionCode(context, "SUB-KEEP-1", "keep@example.com", requireAccountBinding = true)
-        assertTrue(activation is gamalsolutions.gamalprojects.autosavecontactscrm.repositories.ActivationResult.Success)
+        val activation = repo.activateSubscriptionCode(context, "SUB-KEEP-1", "+967771234567", requireAccountBinding = true)
+            assertTrue(activation is gamalsolutions.gamalprojects.autosavecontactscrm.repositories.ActivationResult.Success)
 
         // 1. Refresh when /connect & /verify return verified=false -> subscription & userId MUST stay intact
         connectMode = "VERIFIED_FALSE"
@@ -305,7 +305,7 @@ class UserIdRegenerationTest {
                         activatedAt = now,
                         expiresAt = expiresAt,
                         boundUserId = request.userId,
-                        email = request.email
+                        phone = request.phone
                     )
                 )
 
@@ -324,14 +324,14 @@ class UserIdRegenerationTest {
         }
 
         val repo = SubscriptionRepository(db, apiServiceOverride = api)
-        val first = repo.activateSubscriptionCode(context, "FIRST-CODE", "once@example.com", requireAccountBinding = true)
+        val first = repo.activateSubscriptionCode(context, "FIRST-CODE", "+967771112223", requireAccountBinding = true)
             as gamalsolutions.gamalprojects.autosavecontactscrm.repositories.ActivationResult.Success
         assertTrue(!first.generatedRecoverySecret.isNullOrBlank())
         val firstHash = db.userDeviceProfileDao().findByCurrentOrOriginalUserId(UserIdentityManager.getActiveUserId(context))?.recoverySecretHash
         assertTrue(!firstHash.isNullOrBlank())
 
-        // Adding a second subscription code (with same email passed OR blank email) MUST NOT generate a new recovery secret
-        val second = repo.activateSubscriptionCode(context, "SECOND-CODE", "once@example.com", requireAccountBinding = true)
+        // Adding a second subscription code (with same phone passed OR blank phone) MUST NOT generate a new recovery secret
+        val second = repo.activateSubscriptionCode(context, "SECOND-CODE", "+967771112223", requireAccountBinding = true)
             as gamalsolutions.gamalprojects.autosavecontactscrm.repositories.ActivationResult.Success
         assertEquals(null, second.generatedRecoverySecret)
         val secondHash = db.userDeviceProfileDao().findByCurrentOrOriginalUserId(UserIdentityManager.getActiveUserId(context))?.recoverySecretHash
@@ -393,17 +393,17 @@ class UserIdRegenerationTest {
         val repo = SubscriptionRepository(db, apiServiceOverride = api)
         val bound = repo.bindStartupRecoveryAccount(
             context = context,
-            isEmailMode = true,
-            emailInput = "first-email@example.com",
-            countryCodeInput = "",
-            phoneInput = ""
+            isEmailMode = false,
+            emailInput = "",
+            countryCodeInput = "+967",
+            phoneInput = "774445556"
         ) as gamalsolutions.gamalprojects.autosavecontactscrm.repositories.StartupAccountBindingResult.Success
         assertTrue(!bound.generatedRecoverySecret.isNullOrBlank())
         val initialHash = db.userDeviceProfileDao().findByCurrentOrOriginalUserId(UserIdentityManager.getActiveUserId(context))?.recoverySecretHash
         assertTrue(!initialHash.isNullOrBlank())
 
         // Entering a subscription code afterwards MUST reuse the existing recovery hash and NOT generate a new secret
-        val activated = repo.activateSubscriptionCode(context, "AFTER-EMAIL-CODE", "first-email@example.com", requireAccountBinding = true)
+        val activated = repo.activateSubscriptionCode(context, "AFTER-PHONE-CODE", "+967774445556", requireAccountBinding = true)
             as gamalsolutions.gamalprojects.autosavecontactscrm.repositories.ActivationResult.Success
         assertEquals(null, activated.generatedRecoverySecret)
         val afterHash = db.userDeviceProfileDao().findByCurrentOrOriginalUserId(UserIdentityManager.getActiveUserId(context))?.recoverySecretHash

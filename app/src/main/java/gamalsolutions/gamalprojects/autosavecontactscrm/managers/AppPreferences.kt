@@ -162,8 +162,15 @@ object AppPreferences {
 
         if (cleaned.length < 2) return null
         if (cleaned.lowercase(Locale.ROOT) in GENERIC_PUSH_NAME_BLACKLIST) return null
-        // Reject strings that are just phone numbers or symbols without real letters
-        val hasLetters = cleaned.any { it.isLetter() || (it.code in 0x0600..0x06FF) }
+        // Reject strings that are just phone numbers (including Arabic-Indic digits) or symbols without real letters
+        val hasLetters = cleaned.any {
+            it.isLetter() || (
+                it.code in 0x0600..0x06FF &&
+                    it !in '\u0660'..'\u0669' &&
+                    it !in '\u06F0'..'\u06F9' &&
+                    it !in "\u060C\u061B\u061F\u0640"
+                )
+        }
         if (!hasLetters) return null
         return if (cleaned.length > 40) cleaned.take(40).trimEnd() else cleaned
     }

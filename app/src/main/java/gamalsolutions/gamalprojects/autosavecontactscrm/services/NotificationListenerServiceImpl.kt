@@ -145,8 +145,9 @@ class NotificationListenerServiceImpl : NotificationListenerService() {
         }
 
         val normalized = PhoneNumberUtils.normalize(target.phoneNumber)
+        val (cc, _) = PhoneNumberUtils.extractCountryCodeAndNational(target.phoneNumber)
         val now = System.currentTimeMillis()
-        val dedupKey = "$pkg:$normalized"
+        val dedupKey = "$pkg:${cc.orEmpty()}:$normalized"
         val lastSeen = recentlyProcessed[dedupKey]
         if (normalized.length >= 7 && (lastSeen == null || (now - lastSeen) >= 60_000L)) {
             recentlyProcessed[dedupKey] = now
@@ -192,8 +193,9 @@ class NotificationListenerServiceImpl : NotificationListenerService() {
         val target = resolveTargetContact(title, text, subText, senderHint)
         if (target != null) {
             val normalized = PhoneNumberUtils.normalize(target.phoneNumber)
+            val (cc, _) = PhoneNumberUtils.extractCountryCodeAndNational(target.phoneNumber)
             val now = System.currentTimeMillis()
-            val dedupKey = "$pkg:$normalized"
+            val dedupKey = "$pkg:${cc.orEmpty()}:$normalized"
             val lastSeen = recentlyProcessed[dedupKey]
             if (normalized.length >= 7 && (lastSeen == null || (now - lastSeen) >= 60_000L)) {
                 recentlyProcessed[dedupKey] = now
@@ -221,9 +223,18 @@ class NotificationListenerServiceImpl : NotificationListenerService() {
     }
 
     companion object {
-        private val BIDI_AND_CONTROL_REGEX = Regex("[\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]")
-        private val EMBEDDED_PHONE_REGEX = Regex("""(\+?[\d\u0660-\u0669\u06F0-\u06F9][\d\u0660-\u0669\u06F0-\u06F9\s\-().]{6,20}[\d\u0660-\u0669\u06F0-\u06F9])""")
+        private val BIDI_AND_CONTROL_REGEX = Regex("[\\u200B-\\u200F\\u202A-\\u202E\\u2066-\\u2069\\uFEFF]")
+        private val EMBEDDED_PHONE_REGEX = Regex("""(\+?[\d\u0660-\u0669\u06F0-\u06F9][\d\u0660-\u0669\u06F0-\u06F9\s\u00A0\u202F\u2009\u200A\p{Z}\-().]{6,22}[\d\u0660-\u0669\u06F0-\u06F9])""")
         private val TILDE_PREFIX_NAME_REGEX = Regex("""^\s*~\s*([^:\n]{2,40}?)(?:\s*[:\-•(]|$)""")
+
+        private fun isRealLetter(c: Char): Boolean {
+            return c.isLetter() || (
+                c.code in 0x0600..0x06FF &&
+                    c !in '\u0660'..'\u0669' &&
+                    c !in '\u06F0'..'\u06F9' &&
+                    c !in "\u060C\u061B\u061F\u0640"
+                )
+        }
 
         /**
          * Extracts an unsaved phone number AND an optional WhatsApp sender Push Name.
@@ -231,7 +242,7 @@ class NotificationListenerServiceImpl : NotificationListenerService() {
          * - "+967 777 123 456" with subText/senderHint "~ أحمد" or text "~ أحمد: مرحبا"
          * - "+967 777 123 456 (~ أحمد)"
          * - "~ محمد علي (+966 50 123 4567)"
-         * - "+967 777 123 456 • Ali"
+         * - "+٩٦٦ ٥٠ ١٢٣ ٤٥٦٧" (Arabic-Indic digits & RTL isolation marks)
          */
         internal fun extractPhoneAndPushName(
             title: String,
@@ -242,20 +253,19 @@ class NotificationListenerServiceImpl : NotificationListenerService() {
             val cleanTitle = BIDI_AND_CONTROL_REGEX.replace(title, "").trim()
             if (cleanTitle.isEmpty()) return null
 
-            val hasLetters = cleanTitle.any { c ->
-                c.isLetter() || (c.code in 0x0600..0x06FF)
-            }
+            val hasLetters = cleanTitle.any { isRealLetter(it) }
 
             // Case 1: Pure unsaved phone number in notification title
             if (!hasLetters) {
-                val cleanedPhone = PhoneNumberUtils.cleanNumber(cleanTitle)
-                if (cleanedPhone.length < 7) return null
+                val digitsOnly = PhoneNumberUtils.cleanNumber(cleanTitle)
+                if (digitsOnly.length < 7) return null
+                val preservedPhone = PhoneNumberUtils.cleanNumberPreservingPlus(cleanTitle)
 
                 val hintPush = extractPushNameCandidate(senderHint)
                     ?: extractPushNameCandidate(subText)
                     ?: extractTildePushName(text)
                 return ExtractedNotificationContact(
-                    phoneNumber = cleanedPhone,
+                    phoneNumber = preservedPhone,
                     pushName = hintPush
                 )
             }
@@ -267,6 +277,7 @@ class NotificationListenerServiceImpl : NotificationListenerService() {
                 val digits = PhoneNumberUtils.cleanNumber(rawPhonePart)
                 // Require at least 8 digits or explicit '+' prefix to avoid matching dates/order IDs inside saved names
                 if (digits.length >= 8 || rawPhonePart.trim().startsWith("+")) {
+                    val preservedPhone = PhoneNumberUtils.cleanNumberPreservingPlus(rawPhonePart)
                     val remainingName = cleanTitle
                         .replaceFirst(rawPhonePart, " ")
                         .replace(Regex("[()\\[\\]~•|]+"), " ")
@@ -276,7 +287,7 @@ class NotificationListenerServiceImpl : NotificationListenerService() {
                         ?: extractPushNameCandidate(subText)
                         ?: extractTildePushName(text)
                     return ExtractedNotificationContact(
-                        phoneNumber = digits,
+                        phoneNumber = preservedPhone,
                         pushName = pushCandidate
                     )
                 }
@@ -285,12 +296,13 @@ class NotificationListenerServiceImpl : NotificationListenerService() {
             // Case 3: Title starts with "~ PushName" and the phone number is provided via senderHint/subText
             if (cleanTitle.startsWith("~")) {
                 val fallbackPhoneSource = listOfNotNull(senderHint, subText).firstOrNull { candidate ->
-                    val cleaned = PhoneNumberUtils.cleanNumber(candidate)
-                    cleaned.length >= 8 && !candidate.any { it.isLetter() || it.code in 0x0600..0x06FF }
+                    val cleanCandidate = BIDI_AND_CONTROL_REGEX.replace(candidate, "").trim()
+                    val cleaned = PhoneNumberUtils.cleanNumber(cleanCandidate)
+                    cleaned.length >= 8 && !cleanCandidate.any { isRealLetter(it) }
                 }
                 if (fallbackPhoneSource != null) {
                     return ExtractedNotificationContact(
-                        phoneNumber = PhoneNumberUtils.cleanNumber(fallbackPhoneSource),
+                        phoneNumber = PhoneNumberUtils.cleanNumberPreservingPlus(fallbackPhoneSource),
                         pushName = AppPreferences.sanitizePushName(cleanTitle)
                     )
                 }

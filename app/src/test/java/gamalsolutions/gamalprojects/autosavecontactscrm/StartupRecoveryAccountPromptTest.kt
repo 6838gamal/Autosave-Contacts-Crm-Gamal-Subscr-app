@@ -176,14 +176,14 @@ class StartupRecoveryAccountPromptTest {
         val offlineRepo = SubscriptionRepository(db, apiServiceOverride = stubConnectApi { throw IOException("No network") })
         val offlineRes = offlineRepo.bindStartupRecoveryAccount(
             context = context,
-            isEmailMode = true,
-            emailInput = "  User@Domain.COM ",
-            countryCodeInput = "",
-            phoneInput = ""
+            isEmailMode = false,
+            emailInput = "",
+            countryCodeInput = "+967",
+            phoneInput = "777000222"
         )
         assertTrue(offlineRes is StartupAccountBindingResult.DeferredOffline)
         assertNull(AppPreferences.getBoundRecoveryContact(context))
-        assertNull(SecureRecoveryStore.loadRecoveryHash(context, userId, "user@domain.com"))
+        assertNull(SecureRecoveryStore.loadRecoveryHash(context, userId, "+967777000222"))
         assertEquals(
             SubscriptionConstants.ACCOUNT_TYPE_PENDING,
             db.userDeviceProfileDao().findByCurrentOrOriginalUserId(userId)?.accountType
@@ -212,14 +212,14 @@ class StartupRecoveryAccountPromptTest {
         )
         val emptyRes = emptyBodyRepo.bindStartupRecoveryAccount(
             context = context,
-            isEmailMode = true,
-            emailInput = "empty@domain.com",
-            countryCodeInput = "",
-            phoneInput = ""
+            isEmailMode = false,
+            emailInput = "",
+            countryCodeInput = "+967",
+            phoneInput = "777000333"
         )
         assertTrue(emptyRes is StartupAccountBindingResult.DeferredOffline)
         assertNull(AppPreferences.getBoundRecoveryContact(context))
-        assertNull(SecureRecoveryStore.loadRecoveryHash(context, userId, "empty@domain.com"))
+        assertNull(SecureRecoveryStore.loadRecoveryHash(context, userId, "+967777000333"))
     }
 
     @Test
@@ -236,13 +236,13 @@ class StartupRecoveryAccountPromptTest {
         )
         val res409 = conflict409Repo.bindStartupRecoveryAccount(
             context = context,
-            isEmailMode = true,
-            emailInput = "taken@domain.com",
-            countryCodeInput = "",
-            phoneInput = ""
+            isEmailMode = false,
+            emailInput = "",
+            countryCodeInput = "+967",
+            phoneInput = "771000001"
         )
         assertTrue(res409 is StartupAccountBindingResult.AccountAlreadyExists)
-        assertEquals("taken@domain.com", (res409 as StartupAccountBindingResult.AccountAlreadyExists).accountId)
+        assertEquals("+967771000001", (res409 as StartupAccountBindingResult.AccountAlreadyExists).accountId)
         assertNull(AppPreferences.getBoundRecoveryContact(context))
 
         // 2. 200 OK with account_exists = true (reinstalled device without owner hash/userId)
@@ -254,10 +254,10 @@ class StartupRecoveryAccountPromptTest {
         )
         val resExists = existsFlagRepo.bindStartupRecoveryAccount(
             context = context,
-            isEmailMode = true,
-            emailInput = "existing@domain.com",
-            countryCodeInput = "",
-            phoneInput = ""
+            isEmailMode = false,
+            emailInput = "",
+            countryCodeInput = "+967",
+            phoneInput = "771000002"
         )
         assertTrue(resExists is StartupAccountBindingResult.AccountAlreadyExists)
         assertNull(AppPreferences.getBoundRecoveryContact(context))
@@ -299,10 +299,10 @@ class StartupRecoveryAccountPromptTest {
         )
         val resDiffUser = diffUserRepo.bindStartupRecoveryAccount(
             context = context,
-            isEmailMode = true,
-            emailInput = "otherowner@domain.com",
-            countryCodeInput = "",
-            phoneInput = ""
+            isEmailMode = false,
+            emailInput = "",
+            countryCodeInput = "+967",
+            phoneInput = "771000004"
         )
         assertTrue(resDiffUser is StartupAccountBindingResult.AccountAlreadyExists)
         assertNull(AppPreferences.getBoundRecoveryContact(context))
@@ -314,17 +314,17 @@ class StartupRecoveryAccountPromptTest {
                 Response.success(
                     SubscriptionApiResponse(
                         success = false,
-                        message = "هذا البريد مسجل مسبقاً في النظام"
+                        message = "هذا الرقم مسجل مسبقاً في النظام"
                     )
                 )
             }
         )
         val resConflictMsg = conflictMsgRepo.bindStartupRecoveryAccount(
             context = context,
-            isEmailMode = true,
-            emailInput = "arabicconflict@domain.com",
-            countryCodeInput = "",
-            phoneInput = ""
+            isEmailMode = false,
+            emailInput = "",
+            countryCodeInput = "+967",
+            phoneInput = "771000005"
         )
         assertTrue(resConflictMsg is StartupAccountBindingResult.AccountAlreadyExists)
         assertNull(AppPreferences.getBoundRecoveryContact(context))
@@ -470,11 +470,9 @@ class StartupRecoveryAccountPromptTest {
         assertEquals("+967", submittedCode)
         assertEquals("777123456", submittedPhone)
 
-        composeRule.onNodeWithTag("startup_account_mode_email").performClick()
-        composeRule.onNodeWithTag("startup_account_email_input").performTextInput("user@test.com")
-        composeRule.onNodeWithTag("startup_account_save_button").performClick()
-        assertEquals(true, submittedModeIsEmail)
-        assertEquals("user@test.com", submittedEmail)
+        // Email mode tab is intentionally removed (phone-only binding)
+        composeRule.onNodeWithTag("startup_account_mode_email").assertDoesNotExist()
+        composeRule.onNodeWithTag("startup_account_email_input").assertDoesNotExist()
 
         composeRule.onNodeWithTag("startup_account_dismiss_forever_button").performClick()
         assertTrue(dismissedForever)

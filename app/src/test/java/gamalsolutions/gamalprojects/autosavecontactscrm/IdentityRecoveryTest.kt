@@ -242,14 +242,15 @@ class IdentityRecoveryTest {
         val vm = IdentityRecoveryViewModel(app, repo, clock)
 
         val currentIdBefore = UserIdentityManager.getActiveUserId(context)
-        vm.searchOldIdentity(email = "  USER@Example.COM ", phone = null)
+        vm.searchOldIdentity(email = null, phone = "+967771234567")
         advanceUntilIdle()
 
         // Step 1 must transition to RequireRecoveryCode, NOT immediate confirmation
         val codeStepState = vm.state.value
         assertTrue(codeStepState is RecoveryState.RequireRecoveryCode)
         val foundData = (codeStepState as RecoveryState.RequireRecoveryCode).data
-        assertEquals("user@example.com", fakeApi.lastRecoverRequest?.email)
+        assertNull(fakeApi.lastRecoverRequest?.email)
+        assertEquals("771234567", fakeApi.lastRecoverRequest?.phone)
         assertEquals(currentIdBefore, fakeApi.lastRecoverRequest?.currentUserId)
         assertEquals("USR-OLD12345", foundData.oldUserId)
         assertEquals(currentIdBefore, UserIdentityManager.getActiveUserId(context))
@@ -299,7 +300,7 @@ class IdentityRecoveryTest {
         fakeApi.recoverResponse = Response.success(
             RecoverIdentityResponse(found = false, message = "لم يتم العثور على حساب")
         )
-        vm.searchOldIdentity(email = "missing@example.com", phone = null)
+        vm.searchOldIdentity(email = null, phone = "+967770000001")
         advanceUntilIdle()
         assertTrue(vm.state.value is RecoveryState.NotFound)
         assertEquals(originalId, UserIdentityManager.getActiveUserId(context))
@@ -317,7 +318,7 @@ class IdentityRecoveryTest {
         fakeApi.recoverResponse = Response.success(
             RecoverIdentityResponse(found = true, oldUserId = "USR-OLD1", confirmToken = null)
         )
-        vm.searchOldIdentity(email = "user@example.com", phone = null)
+        vm.searchOldIdentity(email = null, phone = "+967771234567")
         advanceUntilIdle()
         assertTrue(vm.state.value is RecoveryState.Error)
 
@@ -330,7 +331,7 @@ class IdentityRecoveryTest {
                 confirmExpiresAt = clock.nowMillis - 1_000L
             )
         )
-        vm.searchOldIdentity(email = "user@example.com", phone = null)
+        vm.searchOldIdentity(email = null, phone = "+967771234567")
         advanceUntilIdle()
         assertTrue(vm.state.value is RecoveryState.Error)
 
@@ -343,7 +344,7 @@ class IdentityRecoveryTest {
                 accountStatus = "suspended"
             )
         )
-        vm.searchOldIdentity(email = "user@example.com", phone = null)
+        vm.searchOldIdentity(email = null, phone = "+967771234567")
         advanceUntilIdle()
         assertTrue(vm.state.value is RecoveryState.Error)
 
@@ -356,7 +357,7 @@ class IdentityRecoveryTest {
                 hasRecoveryCode = false
             )
         )
-        vm.searchOldIdentity(email = "user@example.com", phone = null)
+        vm.searchOldIdentity(email = null, phone = "+967771234567")
         advanceUntilIdle()
         assertTrue(vm.state.value is RecoveryState.Error)
 
@@ -370,7 +371,7 @@ class IdentityRecoveryTest {
                 recoverySecretHash = "not_a_valid_sha256"
             )
         )
-        vm.searchOldIdentity(email = "user@example.com", phone = null)
+        vm.searchOldIdentity(email = null, phone = "+967771234567")
         advanceUntilIdle()
         assertTrue(vm.state.value is RecoveryState.Error)
         assertEquals(originalId, UserIdentityManager.getActiveUserId(context))
@@ -383,7 +384,7 @@ class IdentityRecoveryTest {
         val vm = IdentityRecoveryViewModel(app, repo, MutableTestClock())
         val originalId = UserIdentityManager.getActiveUserId(context)
 
-        vm.searchOldIdentity(email = "user@example.com", phone = null)
+        vm.searchOldIdentity(email = null, phone = "+967771234567")
         advanceUntilIdle()
         assertTrue(vm.state.value is RecoveryState.RequireRecoveryCode)
 
@@ -436,7 +437,7 @@ class IdentityRecoveryTest {
                 recoverySecretHash = null
             )
         )
-        vm.searchOldIdentity(email = "user@example.com", phone = null)
+        vm.searchOldIdentity(email = null, phone = "+967771234567")
         advanceUntilIdle()
         assertTrue(vm.state.value is RecoveryState.RequireRecoveryCode)
         vm.verifyCodeAndConfirmRecovery(FakeRecoveryApiService.VALID_RECOVERY_CODE)
@@ -453,7 +454,7 @@ class IdentityRecoveryTest {
                 recoverySecretHash = FakeRecoveryApiService.VALID_RECOVERY_HASH
             )
         )
-        vm.searchOldIdentity(email = "user@example.com", phone = null)
+        vm.searchOldIdentity(email = null, phone = "+967771234567")
         advanceUntilIdle()
         vm.verifyCodeAndConfirmRecovery(FakeRecoveryApiService.VALID_RECOVERY_CODE)
         advanceUntilIdle()
@@ -462,7 +463,7 @@ class IdentityRecoveryTest {
 
         // Case C: Confirm session expires before Step 2 submit -> MUST FAIL CLOSED without API call
         fakeApi.lastConfirmRequest = null
-        vm.searchOldIdentity(email = "user@example.com", phone = null)
+        vm.searchOldIdentity(email = null, phone = "+967771234567")
         advanceUntilIdle()
         clock.nowMillis += 120_000L
         vm.verifyCodeAndConfirmRecovery(FakeRecoveryApiService.VALID_RECOVERY_CODE)
@@ -490,7 +491,7 @@ class IdentityRecoveryTest {
                 recoverySecretHash = FakeRecoveryApiService.VALID_RECOVERY_HASH
             )
         )
-        vm.searchOldIdentity(email = "user@example.com", phone = null)
+        vm.searchOldIdentity(email = null, phone = "+967771234567")
         advanceUntilIdle()
         vm.verifyCodeAndConfirmRecovery(FakeRecoveryApiService.VALID_RECOVERY_CODE)
         advanceUntilIdle()
@@ -505,7 +506,7 @@ class IdentityRecoveryTest {
             """{"message":"انتهت صلاحية الرمز — أعد المحاولة"}"""
                 .toResponseBody("application/json".toMediaTypeOrNull())
         )
-        vm.searchOldIdentity(email = "user@example.com", phone = null)
+        vm.searchOldIdentity(email = null, phone = "+967771234567")
         advanceUntilIdle()
         vm.verifyCodeAndConfirmRecovery(FakeRecoveryApiService.VALID_RECOVERY_CODE)
         advanceUntilIdle()

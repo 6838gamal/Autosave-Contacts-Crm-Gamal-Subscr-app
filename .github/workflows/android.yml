@@ -72,6 +72,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           EXPECTED_CERT_SHA256: ${{ secrets.SIGNING_CERT_SHA256 }}
         run: |
+          set -euo pipefail
           echo "════════════════════════════════════════════"
           echo "   محاذاة وتوقيع ملف APK للإصدار"
           echo "════════════════════════════════════════════"
@@ -112,7 +113,8 @@ jobs:
             echo "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > "$KEYSTORE_FILE"
             SIGN_MODE="production"
           elif [ -f "debug.keystore.base64" ]; then
-            echo "⚠️ لم تُعيَّن أسرار KEYSTORE_BASE64؛ سيتم استخدام debug.keystore.base64 من المستودع"
+            echo "⚠️ تحذير Play Protect: لم تُعيَّن أسرار KEYSTORE_BASE64؛ استخدام debug.keystore.base64 قد يظهر تحذيراً عند التثبيت."
+            echo "   أضف أسرار الإنتاج (KEYSTORE_BASE64, STORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD) لإصدار موقّع نهائياً."
             tr -d '\n\r ' < debug.keystore.base64 | base64 -d > "$KEYSTORE_FILE"
             STORE_PASSWORD="android"
             KEY_ALIAS="androiddebugkey"
@@ -151,10 +153,15 @@ jobs:
             if [ "$ACTUAL_NORM" = "$EXPECTED" ]; then
               echo "✅ بصمة الشهادة تطابق SIGNING_CERT_SHA256"
             else
-              echo "⚠️ تحذير: بصمة الشهادة لا تطابق SIGNING_CERT_SHA256"
+              echo "❌ بصمة الشهادة لا تطابق SIGNING_CERT_SHA256"
               echo "   متوقع: $EXPECTED"
               echo "   فعلي : $ACTUAL_NORM"
-              echo "   قد يُرفض التثبيت فوق النسخة السابقة!"
+              if [ "$SIGN_MODE" = "production" ]; then
+                echo "❌ إيقاف البناء لمنع إصدار APK ببصمة خاطئة."
+                exit 1
+              else
+                echo "   قد يُرفض التثبيت فوق النسخة السابقة!"
+              fi
             fi
           fi
 
@@ -246,6 +253,21 @@ jobs:
             fi
           fi
 
+          echo ""
+          echo "── التحقق من التوقيع الرقمي النهائي ──"
+          if [ "${SIGN_MODE:-none}" != "none" ]; then
+            SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+            BUILD_TOOLS=$(find "$SDK_ROOT/build-tools" -maxdepth 1 -mindepth 1 | sort -V | tail -n 1 || true)
+            if [ -n "$BUILD_TOOLS" ] && [ -x "$BUILD_TOOLS/apksigner" ]; then
+              "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
+              echo "✅ تم التحقق من التوقيع الرقمي للـ APK النهائي بنجاح"
+            else
+              echo "⚠️ تعذر العثور على apksigner للتحقق النهائي"
+            fi
+          else
+            echo "⚠️ APK النهائي غير موقّع"
+          fi
+
       # ═══════════════════════════════════════════════════════
       # 6) ملخص نهائي
       # ═══════════════════════════════════════════════════════
@@ -297,7 +319,7 @@ jobs:
 
           case "${SIGN_MODE:-}" in
             production)       echo "| APK Signing          | ✅ (Release Keystore) |" ;;
-            fallback_repo)    echo "| APK Signing          | ✅ (Fallback Keystore) |" ;;
+            fallback_repo)    echo "| APK Signing          | ⚠️ (Debug Fallback — قد يحظره Play Protect) |" ;;
             gradle_signing)   echo "| APK Signing          | ✅ (Gradle signingConfig) |" ;;
             none)             echo "| APK Signing          | ⚠️ غير موقّع (لن يُقبل التثبيت فوق السابق) |" ;;
             *)                echo "| APK Signing          | ❌ غير محدد |" ;;

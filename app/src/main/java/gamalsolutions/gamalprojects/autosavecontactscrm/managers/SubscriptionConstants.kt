@@ -140,49 +140,30 @@ object SubscriptionConstants {
     }
 
     /**
-     * Supports email, phone, or both (separated by ',' or '|').
-     * Returns null if input is blank or malformed.
+     * Phone-number-only account parser (email account binding is disabled).
+     * Returns null if input is blank, contains '@', or is not a valid phone number.
      */
     fun parseAndNormalizeAccount(
         rawInput: String,
         rawSecondaryPhone: String? = null
     ): NormalizedAccountIdentity? {
-        val trimmedPrimary = rawInput.trim()
         val trimmedSecondary = rawSecondaryPhone?.trim().orEmpty()
-
-        if (trimmedPrimary.isBlank() && trimmedSecondary.isBlank()) return null
-
-        // Explicit dual input or delimited "email|phone"
         if (trimmedSecondary.isNotBlank()) {
-            val email = normalizeEmailOrNull(trimmedPrimary)
-            val phone = normalizePhoneOrNull(trimmedSecondary)
-            if (email != null && phone != null) {
-                return NormalizedAccountIdentity(
-                    accountId = "$email|$phone",
-                    accountType = ACCOUNT_TYPE_BOTH
-                )
-            }
-            return null
+            val phone = normalizePhoneOrNull(trimmedSecondary) ?: return null
+            return NormalizedAccountIdentity(phone, ACCOUNT_TYPE_PHONE)
         }
+
+        val trimmedPrimary = rawInput.trim()
+        if (trimmedPrimary.isBlank()) return null
 
         val parts = trimmedPrimary.split('|', ',').map { it.trim() }.filter { it.isNotBlank() }
         if (parts.size == 2) {
-            val e1 = normalizeEmailOrNull(parts[0])
-            val p1 = normalizePhoneOrNull(parts[1])
-            val e2 = normalizeEmailOrNull(parts[1])
-            val p2 = normalizePhoneOrNull(parts[0])
-            if (e1 != null && p1 != null) {
-                return NormalizedAccountIdentity("$e1|$p1", ACCOUNT_TYPE_BOTH)
-            }
-            if (e2 != null && p2 != null) {
-                return NormalizedAccountIdentity("$e2|$p2", ACCOUNT_TYPE_BOTH)
-            }
+            val p = parts.firstOrNull { !it.contains('@') }?.let { normalizePhoneOrNull(it) }
+                ?: return null
+            return NormalizedAccountIdentity(p, ACCOUNT_TYPE_PHONE)
         }
 
-        if (trimmedPrimary.contains('@')) {
-            val email = normalizeEmailOrNull(trimmedPrimary) ?: return null
-            return NormalizedAccountIdentity(email, ACCOUNT_TYPE_EMAIL)
-        }
+        if (trimmedPrimary.contains('@')) return null
 
         val phone = normalizePhoneOrNull(trimmedPrimary) ?: return null
         return NormalizedAccountIdentity(phone, ACCOUNT_TYPE_PHONE)
@@ -216,14 +197,14 @@ object SubscriptionConstants {
     ): String? {
         val normalizedCode = normalizeCountryCodeOrNull(rawCountryCode) ?: return null
         val codeDigits = normalizedCode.removePrefix("+")
-        val trimmedLocal = rawLocalPhone.trim()
-        // Reject accidentally pasted full '+' international number in local field if it mismatches country code,
-        // or if local field starts with '+' without matching country code structure
+        val trimmedLocal = PhoneNumberUtils.stripBidiAndControls(rawLocalPhone)
         var localDigits = PhoneNumberUtils.cleanNumber(trimmedLocal)
         if (trimmedLocal.startsWith("+") && localDigits.startsWith(codeDigits)) {
             localDigits = localDigits.removePrefix(codeDigits)
         } else if (localDigits.startsWith("00$codeDigits") && localDigits.length >= codeDigits.length + 8) {
             localDigits = localDigits.removePrefix("00$codeDigits")
+        } else if (localDigits.startsWith(codeDigits) && localDigits.length >= codeDigits.length + 8) {
+            localDigits = localDigits.removePrefix(codeDigits)
         }
         while (localDigits.startsWith("0") && localDigits.length >= 8) {
             localDigits = localDigits.substring(1)
@@ -240,13 +221,9 @@ object SubscriptionConstants {
         countryCodeInput: String,
         phoneInput: String
     ): NormalizedAccountIdentity? {
-        return if (isEmailMode) {
-            val email = normalizeEmailOrNull(emailInput) ?: return null
-            NormalizedAccountIdentity(email, ACCOUNT_TYPE_EMAIL)
-        } else {
-            val phoneWithCode = normalizePhoneWithCountryCodeOrNull(countryCodeInput, phoneInput) ?: return null
-            NormalizedAccountIdentity(phoneWithCode, ACCOUNT_TYPE_PHONE)
-        }
+        if (isEmailMode) return null
+        val phoneWithCode = normalizePhoneWithCountryCodeOrNull(countryCodeInput, phoneInput) ?: return null
+        return NormalizedAccountIdentity(phoneWithCode, ACCOUNT_TYPE_PHONE)
     }
 
     fun normalizeDigitsToAscii(raw: String): String {

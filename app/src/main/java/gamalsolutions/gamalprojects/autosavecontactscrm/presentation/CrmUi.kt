@@ -270,7 +270,7 @@ fun AutoSaveCrmApp(
                                         trText(
                                             appLanguage,
                                             reason,
-                                            "No internet connection. App access is allowed, and your email/phone will NOT be saved locally until verified online."
+                                            "No internet connection. App access is allowed, and your phone number will NOT be saved locally until verified online."
                                         ),
                                         Toast.LENGTH_LONG
                                     ).show()
@@ -835,12 +835,9 @@ fun DashboardScreen(
 
     val permGranted by viewModel.permissionsGranted.collectAsStateWithLifecycle()
     val notifGranted by viewModel.notificationAccessGranted.collectAsStateWithLifecycle()
-    val accessGranted by viewModel.accessibilityAccessGranted.collectAsStateWithLifecycle()
-    val batteryIgnored by viewModel.batteryOptimizationIgnored.collectAsStateWithLifecycle()
+    val callScreeningGranted by viewModel.callScreeningRoleHeld.collectAsStateWithLifecycle()
     val waNotifEnabled by viewModel.whatsAppNotifEnabled.collectAsStateWithLifecycle()
     val w4bNotifEnabled by viewModel.whatsAppBusinessNotifEnabled.collectAsStateWithLifecycle()
-    val waAccessEnabled by viewModel.whatsAppAccessEnabled.collectAsStateWithLifecycle()
-    val w4bAccessEnabled by viewModel.whatsAppBusinessAccessEnabled.collectAsStateWithLifecycle()
 
     LaunchedEffect(key1 = true) {
         viewModel.checkAllPermissionStates()
@@ -1065,46 +1062,39 @@ fun DashboardScreen(
                     )
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    val waAnyChannelEnabled = waNotifEnabled || waAccessEnabled
-                    val waActive = (notifGranted && waNotifEnabled) || (accessGranted && waAccessEnabled)
-                    val w4bAnyChannelEnabled = w4bNotifEnabled || w4bAccessEnabled
-                    val w4bActive = (notifGranted && w4bNotifEnabled) || (accessGranted && w4bAccessEnabled)
+                    val waActive = notifGranted && waNotifEnabled
+                    val w4bActive = notifGranted && w4bNotifEnabled
 
                     IntegrationItemRow(
-                        tr("مراقبة المكالمات ورسائل الهاتف", "Phone Calls & SMS Monitoring"),
+                        tr("صلاحيات جهات الاتصال والإشعارات", "Contacts & Notifications Permissions"),
                         permGranted
                     )
                     Divider(modifier = Modifier.padding(vertical = 8.dp))
+                    IntegrationItemRow(
+                        tr("خدمة فرز المكالمات (Call Screening)", "Call Screening Service"),
+                        callScreeningGranted
+                    )
+                    Divider(modifier = Modifier.padding(vertical = 8.dp))
                     IntegrationStatusItemRow(
-                        title = tr("واتساب (رصد الإشعارات والوصول)", "WhatsApp (Notifications & Accessibility)"),
+                        title = tr("واتساب (رصد الإشعارات)", "WhatsApp (Notifications)"),
                         statusText = when {
                             waActive -> tr("مفعل ومستقر", "Active & Ready")
-                            !waAnyChannelEnabled -> tr("متوقف يدوياً", "Paused Manually")
+                            !waNotifEnabled -> tr("متوقف يدوياً", "Paused Manually")
                             else -> tr("يحتاج تنشيط", "Needs Activation")
                         },
                         isActive = waActive,
-                        isManuallyPaused = !waAnyChannelEnabled && (notifGranted || accessGranted)
+                        isManuallyPaused = !waNotifEnabled && notifGranted
                     )
                     Divider(modifier = Modifier.padding(vertical = 8.dp))
                     IntegrationStatusItemRow(
-                        title = tr("واتساب الأعمال (رصد الإشعارات والوصول)", "WhatsApp Business (Notifications & Accessibility)"),
+                        title = tr("واتساب الأعمال (رصد الإشعارات)", "WhatsApp Business (Notifications)"),
                         statusText = when {
                             w4bActive -> tr("مفعل ومستقر", "Active & Ready")
-                            !w4bAnyChannelEnabled -> tr("متوقف يدوياً", "Paused Manually")
+                            !w4bNotifEnabled -> tr("متوقف يدوياً", "Paused Manually")
                             else -> tr("يحتاج تنشيط", "Needs Activation")
                         },
                         isActive = w4bActive,
-                        isManuallyPaused = !w4bAnyChannelEnabled && (notifGranted || accessGranted)
-                    )
-                    Divider(modifier = Modifier.padding(vertical = 8.dp))
-                    IntegrationItemRow(
-                        tr("خدمة إمكانية الوصول (Accessibility)", "Accessibility Service"),
-                        accessGranted
-                    )
-                    Divider(modifier = Modifier.padding(vertical = 8.dp))
-                    IntegrationItemRow(
-                        tr("تحسين استهلاك البطارية (مستبعد)", "Battery Optimization Excluded"),
-                        batteryIgnored
+                        isManuallyPaused = !w4bNotifEnabled && notifGranted
                     )
                 }
             }
@@ -2092,19 +2082,22 @@ fun PermissionsScreen(viewModel: CrmViewModel) {
 
     val permGranted by viewModel.permissionsGranted.collectAsStateWithLifecycle()
     val notifGranted by viewModel.notificationAccessGranted.collectAsStateWithLifecycle()
-    val accessGranted by viewModel.accessibilityAccessGranted.collectAsStateWithLifecycle()
-    val batteryIgnored by viewModel.batteryOptimizationIgnored.collectAsStateWithLifecycle()
+    val callScreeningGranted by viewModel.callScreeningRoleHeld.collectAsStateWithLifecycle()
 
     val waInstalled by viewModel.whatsAppInstalled.collectAsStateWithLifecycle()
     val w4bInstalled by viewModel.whatsAppBusinessInstalled.collectAsStateWithLifecycle()
     val waNotifEnabled by viewModel.whatsAppNotifEnabled.collectAsStateWithLifecycle()
     val w4bNotifEnabled by viewModel.whatsAppBusinessNotifEnabled.collectAsStateWithLifecycle()
-    val waAccessEnabled by viewModel.whatsAppAccessEnabled.collectAsStateWithLifecycle()
-    val w4bAccessEnabled by viewModel.whatsAppBusinessAccessEnabled.collectAsStateWithLifecycle()
 
     // Setup permission launcher
     val launcher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ ->
+        viewModel.checkAllPermissionStates()
+    }
+
+    val callScreeningLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
     ) { _ ->
         viewModel.checkAllPermissionStates()
     }
@@ -2134,8 +2127,8 @@ fun PermissionsScreen(viewModel: CrmViewModel) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = tr(
-                            "تحكم في صلاحيات النظام الأساسية وخصص رصد الإشعارات وإمكانية الوصول لكل من واتساب وواتساب الأعمال بشكل مستقل تماماً.",
-                            "Manage core Android permissions and customize notification and accessibility monitoring independently for WhatsApp and WhatsApp Business."
+                            "تحكم في صلاحيات النظام الآمنة وخصص رصد الإشعارات لكل من واتساب وواتساب الأعمال وخدمة فرز المكالمات بشكل مستقل.",
+                            "Manage safe Android permissions and customize notification monitoring and call screening independently."
                         ),
                         fontSize = 11.sp,
                         color = Color.Gray,
@@ -2145,13 +2138,13 @@ fun PermissionsScreen(viewModel: CrmViewModel) {
             }
         }
 
-        // 1. Android Runtime phone permissions
+        // 1. Safe Android runtime permissions (Contacts & Notifications only)
         item {
             PermissionControlCard(
-                title = tr("صلاحيات المكالمات، الأسماء والـ SMS", "Calls, Contacts & SMS Permissions"),
+                title = tr("صلاحيات جهات الاتصال والإشعارات", "Contacts & Notifications Permissions"),
                 description = tr(
-                    "يتطلب قراءة جهات الاتصال للتحقق، وحفظ الأرقام الجديدة، ورصد المكالمات الهاتفية والرسائل النصية الواردة.",
-                    "Required to verify existing contacts, auto-save unknown numbers, and detect incoming calls and SMS messages."
+                    "يتطلب قراءة وحفظ جهات الاتصال الجديدة وإظهار إشعارات الحالة دون طلب أذونات سجل المكالمات أو الرسائل النصية.",
+                    "Required to verify and save new contacts and show status notifications without requesting Call Log or SMS permissions."
                 ),
                 isGranted = permGranted,
                 onClick = {
@@ -2160,32 +2153,37 @@ fun PermissionsScreen(viewModel: CrmViewModel) {
             )
         }
 
-        // 2. Notification listener system bridge
+        // 2. Call Screening Role (safe replacement for Call Log & Phone State)
         item {
             PermissionControlCard(
-                title = tr("صلاحية النظام لرصد الإشعارات (Notification Access)", "Notification Listener Access"),
+                title = tr("خدمة فرز المكالمات (Call Screening)", "Call Screening Service"),
                 description = tr(
-                    "الجسر الأساسي في نظام أندرويد الذي يسمح للتطبيق بقراءة الإشعارات الواردة، ثم تطبيق التخصيص المستقل لكل من واتساب وواتساب الأعمال أدناه.",
-                    "Core Android bridge allowing notification capture, governed by the per-app controls below."
+                    "بديل آمن لقراءة سجل المكالمات: يتعرف على أرقام المكالمات الواردة والصادرة لحفظها تلقائياً دون حظر أي مكالمة.",
+                    "Safe replacement for Call Log access: identifies incoming and outgoing numbers to auto-save without blocking calls."
                 ),
-                isGranted = notifGranted,
+                isGranted = callScreeningGranted,
                 onClick = {
-                    PermissionManager.openNotificationListenerSettings(context)
+                    val intent = PermissionManager.createCallScreeningRoleIntent(context)
+                    if (intent != null) {
+                        callScreeningLauncher.launch(intent)
+                    } else {
+                        PermissionManager.openDefaultAppsSettings(context)
+                    }
                 }
             )
         }
 
-        // 3. Accessibility Service system bridge
+        // 3. Notification listener system bridge
         item {
             PermissionControlCard(
-                title = tr("خدمة إمكانية الوصول الذكية (Accessibility Service)", "Accessibility Service"),
+                title = tr("صلاحية النظام لرصد الإشعارات (Notification Access)", "Notification Listener Access"),
                 description = tr(
-                    "تعزز التقاط الأرقام مباشرة من شاشات المحادثات وتعمل وفقاً لإعدادات التفعيل المستقلة لكل تطبيق بالأسفل.",
-                    "Captures unknown phone numbers directly from active chat screens based on your independent app toggles below."
+                    "الجسر الآمن في نظام أندرويد الذي يسمح للتطبيق برصد إشعارات واتساب وواتساب الأعمال وفقاً للتخصيص المستقل أدناه.",
+                    "Safe Android bridge allowing notification capture, governed by the per-app controls below."
                 ),
-                isGranted = accessGranted,
+                isGranted = notifGranted,
                 onClick = {
-                    PermissionManager.openAccessibilitySettings(context)
+                    PermissionManager.openNotificationListenerSettings(context)
                 }
             )
         }
@@ -2220,11 +2218,8 @@ fun PermissionsScreen(viewModel: CrmViewModel) {
                 icon = Icons.Default.ChatBubble,
                 isInstalled = waInstalled,
                 systemNotifGranted = notifGranted,
-                systemAccessGranted = accessGranted,
                 notifMonitoringEnabled = waNotifEnabled,
-                accessMonitoringEnabled = waAccessEnabled,
                 onToggleNotifMonitoring = { viewModel.toggleWhatsAppNotificationMonitoring() },
-                onToggleAccessMonitoring = { viewModel.toggleWhatsAppAccessibilityMonitoring() },
                 onOpenAppNotifSettings = {
                     val opened = WhatsAppMonitoringConfig.openAppNotificationSettings(
                         context,
@@ -2243,7 +2238,6 @@ fun PermissionsScreen(viewModel: CrmViewModel) {
                 },
                 cardTestTag = "whatsapp_customization_card",
                 notifSwitchTestTag = "switch_whatsapp_notif",
-                accessSwitchTestTag = "switch_whatsapp_access",
                 appSettingsButtonTestTag = "btn_whatsapp_app_notif_settings"
             )
         }
@@ -2257,11 +2251,8 @@ fun PermissionsScreen(viewModel: CrmViewModel) {
                 icon = Icons.Default.Storefront,
                 isInstalled = w4bInstalled,
                 systemNotifGranted = notifGranted,
-                systemAccessGranted = accessGranted,
                 notifMonitoringEnabled = w4bNotifEnabled,
-                accessMonitoringEnabled = w4bAccessEnabled,
                 onToggleNotifMonitoring = { viewModel.toggleWhatsAppBusinessNotificationMonitoring() },
-                onToggleAccessMonitoring = { viewModel.toggleWhatsAppBusinessAccessibilityMonitoring() },
                 onOpenAppNotifSettings = {
                     val opened = WhatsAppMonitoringConfig.openAppNotificationSettings(
                         context,
@@ -2280,23 +2271,7 @@ fun PermissionsScreen(viewModel: CrmViewModel) {
                 },
                 cardTestTag = "whatsapp_business_customization_card",
                 notifSwitchTestTag = "switch_whatsapp_business_notif",
-                accessSwitchTestTag = "switch_whatsapp_business_access",
                 appSettingsButtonTestTag = "btn_whatsapp_business_app_notif_settings"
-            )
-        }
-
-        // 4. Battery Ignored
-        item {
-            PermissionControlCard(
-                title = tr("استثناء من تحسينات البطارية (Battery Optimizations)", "Battery Optimization Exemption"),
-                description = tr(
-                    "لضمان استقرار عالي ومنع نظام تشغيل الـ Android من إقفال وقتل الخدمة الخلفية للتطبيق بعد إغلاق شاشة الهاتف.",
-                    "Keeps background monitoring reliable and prevents Android from killing the service when the screen is off."
-                ),
-                isGranted = batteryIgnored,
-                onClick = {
-                    PermissionManager.requestIgnoreBatteryOptimization(context)
-                }
             )
         }
     }
@@ -2310,20 +2285,15 @@ fun WhatsAppAppControlCard(
     icon: ImageVector,
     isInstalled: Boolean,
     systemNotifGranted: Boolean,
-    systemAccessGranted: Boolean,
     notifMonitoringEnabled: Boolean,
-    accessMonitoringEnabled: Boolean,
     onToggleNotifMonitoring: () -> Unit,
-    onToggleAccessMonitoring: () -> Unit,
     onOpenAppNotifSettings: () -> Unit,
     onOpenSystemNotifAccess: () -> Unit,
     cardTestTag: String,
     notifSwitchTestTag: String,
-    accessSwitchTestTag: String,
     appSettingsButtonTestTag: String
 ) {
     val activeNotif = systemNotifGranted && notifMonitoringEnabled
-    val activeAccess = systemAccessGranted && accessMonitoringEnabled
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -2427,51 +2397,6 @@ fun WhatsAppAppControlCard(
                     checked = notifMonitoringEnabled,
                     onCheckedChange = { onToggleNotifMonitoring() },
                     modifier = Modifier.testTag(notifSwitchTestTag)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Independent accessibility capture toggle
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(text = tr("التقاط الشاشة (Accessibility)", "Screen Capture (Accessibility)"), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = when {
-                                activeAccess -> tr("• نشط", "• Active")
-                                !accessMonitoringEnabled -> tr("• متوقف يدوياً", "• Paused")
-                                else -> tr("• بانتظار إذن النظام", "• Awaiting Permission")
-                            },
-                            fontSize = 10.sp,
-                            color = when {
-                                activeAccess -> Color(0xFF10B981)
-                                !accessMonitoringEnabled -> Color.Gray
-                                else -> Color(0xFFF59E0B)
-                            }
-                        )
-                    }
-                    Text(
-                        text = tr(
-                            "استخراج الأرقام عند فتح محادثات هذا التطبيق مباشرة.",
-                            "Extract unknown numbers when opening chats in this app."
-                        ),
-                        fontSize = 10.sp,
-                        color = Color.Gray
-                    )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Switch(
-                    checked = accessMonitoringEnabled,
-                    onCheckedChange = { onToggleAccessMonitoring() },
-                    modifier = Modifier.testTag(accessSwitchTestTag)
                 )
             }
 
@@ -2771,7 +2696,7 @@ fun SettingsScreen(
                                 trText(
                                     appLanguage,
                                     reason,
-                                    "No internet connection. App access is allowed, and your email/phone will NOT be saved locally until verified online."
+                                    "No internet connection. App access is allowed, and your phone number will NOT be saved locally until verified online."
                                 ),
                                 Toast.LENGTH_LONG
                             ).show()
@@ -2830,8 +2755,8 @@ fun SettingsScreen(
                             )
                             Text(
                                 text = tr(
-                                    "عرض سجل الاشتراك والتواريخ أو استعادة الحساب عبر البريد/الجوال وكود الاستعادة.",
-                                    "View subscription timeline or recover your account via email/phone and recovery code."
+                                    "عرض سجل الاشتراك والتواريخ أو استعادة الحساب عبر رقم الجوال وكود الاستعادة.",
+                                    "View subscription timeline or recover your account via phone number and recovery code."
                                 ),
                                 fontSize = 11.sp,
                                 color = Color.Gray
@@ -3247,9 +3172,6 @@ fun SettingsScreen(
                                         ),
                                         Toast.LENGTH_SHORT
                                     ).show()
-                                    if (saved != previousPrefix) {
-                                        pendingPrefixPolicyPrompt = saved
-                                    }
                                 },
                                 label = {
                                     Text(
@@ -3335,9 +3257,6 @@ fun SettingsScreen(
                                 ),
                                 Toast.LENGTH_SHORT
                             ).show()
-                            if (saved != previousPrefix) {
-                                pendingPrefixPolicyPrompt = saved
-                            }
                         },
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier

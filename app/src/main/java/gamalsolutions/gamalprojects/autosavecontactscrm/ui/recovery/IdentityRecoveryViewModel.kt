@@ -45,31 +45,18 @@ class IdentityRecoveryViewModel @JvmOverloads constructor(
     val state: StateFlow<RecoveryState> = _state.asStateFlow()
 
     /**
-     * الخطوة 1: التحقق من وجود البريد الإلكتروني أو رقم الجوال في قاعدة البيانات.
+     * الخطوة 1: التحقق من وجود رقم الجوال في قاعدة البيانات (تم تعطيل البريد الإلكتروني).
      * عند عدم توفر البيانات المطلوبة (معرف قديم، توكن تحقق، أو توفر كود استعادة) يتم الرفض الصارم.
      */
     fun searchOldIdentity(email: String?, phone: String?) {
-        val rawEmail = email?.trim()?.takeIf { it.isNotBlank() }
         val rawPhone = phone?.trim()?.takeIf { it.isNotBlank() }
-        if (rawEmail == null && rawPhone == null) {
-            _state.value = RecoveryState.Error("يرجى إدخال البريد الإلكتروني أو رقم الجوال للبحث")
+        if (rawPhone == null) {
+            _state.value = RecoveryState.Error("يرجى إدخال رقم الجوال للبحث")
             return
         }
-        val normalizedEmail = if (rawEmail != null) {
-            SubscriptionConstants.normalizeEmailOrNull(rawEmail) ?: run {
-                _state.value = RecoveryState.Error("صيغة البريد الإلكتروني غير صحيحة")
-                return
-            }
-        } else {
-            null
-        }
-        val normalizedPhone = if (rawPhone != null) {
-            SubscriptionConstants.normalizePhoneOrNull(rawPhone) ?: run {
-                _state.value = RecoveryState.Error("رقم الجوال غير صحيح (يرجى إدخال 7 أرقام على الأقل)")
-                return
-            }
-        } else {
-            null
+        val normalizedPhone = SubscriptionConstants.normalizePhoneOrNull(rawPhone) ?: run {
+            _state.value = RecoveryState.Error("رقم الجوال غير صحيح (يرجى إدخال 7 أرقام على الأقل)")
+            return
         }
 
         viewModelScope.launch {
@@ -78,7 +65,7 @@ class IdentityRecoveryViewModel @JvmOverloads constructor(
             val snapshot = UserIdentityManager.getCachedSnapshot(context, nowMillis = timeProvider.wallClock())
 
             repo.findOldIdentity(
-                email = normalizedEmail,
+                email = null,
                 phone = normalizedPhone,
                 currentUserId = snapshot.userId,
                 androidId = snapshot.androidId,

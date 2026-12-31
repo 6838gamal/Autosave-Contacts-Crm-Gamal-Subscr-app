@@ -286,8 +286,11 @@ class ResilientSubscriptionResponseAdapterFactory : JsonAdapter.Factory {
 
             private fun normalizeReplacementCodeKeys(node: Any?): Any? = when (node) {
                 is Map<*, *> -> {
-                    val out = LinkedHashMap<String, Any?>(node.size + 1)
+                    val out = LinkedHashMap<String, Any?>(node.size + 3)
                     var replacement: String? = null
+                    var detailText: String? = null
+                    var warningCode: String? = null
+                    var warningMessage: String? = null
                     for ((k, v) in node) {
                         val key = k as? String ?: continue
                         val normalizedVal = normalizeReplacementCodeKeys(v)
@@ -295,9 +298,39 @@ class ResilientSubscriptionResponseAdapterFactory : JsonAdapter.Factory {
                         if (replacement == null && key in replacementCodeKeys) {
                             (normalizedVal as? String)?.trim()?.takeIf { it.isNotEmpty() }?.let { replacement = it }
                         }
+                        if (key == "detail") {
+                            (normalizedVal as? String)?.trim()?.takeIf { it.isNotEmpty() }?.let { detailText = it }
+                        }
+                        if (key == "warning") {
+                            (normalizedVal as? String)?.trim()?.takeIf { it.isNotEmpty() }?.let { warningCode = it }
+                        }
+                        if (key == "warning_message" || key == "warningMessage") {
+                            (normalizedVal as? String)?.trim()?.takeIf { it.isNotEmpty() }?.let { warningMessage = it }
+                        }
                     }
                     if (replacement != null) {
                         out["active_code"] = replacement
+                    }
+                    if (detailText != null) {
+                        val existingMsg = (out["message"] as? String)?.trim().orEmpty()
+                        if (existingMsg.isEmpty()) {
+                            out["message"] = detailText
+                        }
+                    }
+                    if (warningCode != null) {
+                        val existingErrCode = (out["error_code"] as? String)?.trim().orEmpty()
+                        if (existingErrCode.isEmpty()) {
+                            out["error_code"] = warningCode
+                        }
+                        val existingErr = (out["error"] as? String)?.trim().orEmpty()
+                        if (existingErr.isEmpty()) {
+                            out["error"] = warningMessage ?: warningCode
+                        }
+                    } else if (warningMessage != null) {
+                        val existingErr = (out["error"] as? String)?.trim().orEmpty()
+                        if (existingErr.isEmpty()) {
+                            out["error"] = warningMessage
+                        }
                     }
                     out
                 }
@@ -640,7 +673,9 @@ data class ClientSyncItem(
     @Json(name = "last_activity") val lastActivity: Long,
     @Json(name = "interaction_count") val interactionCount: Int,
     @Json(name = "is_synced_to_phone") val isSyncedToPhone: Boolean,
-    @Json(name = "is_deleted") val isDeleted: Boolean = false
+    @Json(name = "is_deleted") val isDeleted: Boolean = false,
+    @Json(name = "notes") val notes: String? = null,
+    @Json(name = "account_id") val accountId: String? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -650,6 +685,7 @@ data class ClientSyncBatchRequest(
     @Json(name = "public_ip") val publicIp: String,
     @Json(name = "plan_type") val planType: String = "FREE",
     @Json(name = "clients") val clients: List<ClientSyncItem>,
+    @Json(name = "contacts") val contacts: List<ClientSyncItem> = clients,
     @Json(name = "elapsed_minutes") val elapsedMinutes: Long? = null,
     @Json(name = "elapsed_seconds") val elapsedSeconds: Long? = null,
     @Json(name = "remaining_minutes") val remainingMinutes: Long? = null,
@@ -1160,25 +1196,37 @@ data class SubscriptionApiResponse(
         .firstOrNull { it.any(Char::isDigit) }
 
     fun resolveServerAccountIdentity(): gamalsolutions.gamalprojects.autosavecontactscrm.managers.NormalizedAccountIdentity? {
-        val srvEmail = resolvedEmail()
         val srvPhone = resolvedPhone()
         val srvRawAcct = resolvedAccountId()
-            ?.takeIf { !it.equals("pending", ignoreCase = true) && !it.startsWith("USR-", ignoreCase = true) }
-        val rawCombined = when {
-            srvEmail != null && srvPhone != null -> "$srvEmail|$srvPhone"
-            srvEmail != null -> srvEmail
-            srvPhone != null -> srvPhone
-            srvRawAcct != null -> srvRawAcct
-            else -> return null
-        }
+            ?.takeIf {
+                !it.equals("pending", ignoreCase = true) &&
+                    !it.startsWith("USR-", ignoreCase = true) &&
+                    !it.contains('@')
+            }
+        val rawCandidate = srvPhone ?: srvRawAcct ?: return null
         return gamalsolutions.gamalprojects.autosavecontactscrm.managers.SubscriptionConstants
-            .parseAndNormalizeAccount(rawCombined)
+            .parseAndNormalizeAccount(rawCandidate)
     }
 
     fun resolvedErrorMessage(): String = listOfNotNull(
+        error?.takeIf { it.isNotBlank() && hasBoundPhoneConflictWarning() },
         message.takeIf { it.isNotBlank() },
         error?.takeIf { it.isNotBlank() }
     ).firstOrNull().orEmpty().trim()
+
+    fun hasBoundPhoneConflictWarning(): Boolean {
+        val errCodeNorm = (errorCode ?: errorCodeCamel).orEmpty().trim().lowercase(Locale.US)
+        val errNorm = error.orEmpty().trim().lowercase(Locale.US)
+        return errCodeNorm == "bound_phone_or_email_conflict" ||
+            errCodeNorm == "bound_phone_conflict" ||
+            errNorm.contains("مرتبط بكود آخر")
+    }
+
+    fun resolvedWarningMessage(): String? {
+        if (!hasBoundPhoneConflictWarning()) return null
+        return error?.trim()?.takeIf { it.isNotBlank() }
+            ?: "رقم الجوال مرتبط بكود آخر. تم الاتصال بالكود الحالي دون ربط الرقم."
+    }
 
     fun resolvedAccountExistsFlag(): Boolean? = accountExists
         ?: accountExistsCamel
@@ -1207,17 +1255,30 @@ data class SubscriptionApiResponse(
         ?: userExists
         ?: userExistsCamel
 
+    fun isFreePlaceholderCode(): Boolean {
+        val codeNorm = resolvedCode().trim().uppercase(Locale.US)
+        val labelNorm = resolvedPlanLabel().trim().uppercase(Locale.US)
+        return codeNorm.startsWith("DEV-") ||
+            codeNorm.startsWith("REV-") ||
+            (!isActive && !valid && labelNorm == "FREE")
+    }
+
     /**
      * Returns true when this response contains positive indicators of an active/paid subscription
      * (never treat such a response as a deleted user record or missing account).
+     * Excludes FREE placeholder rows (DEV-/REV-) created by mobile_api.py on /connect.
      */
-    fun hasActiveSubscriptionIndicators(): Boolean =
-        valid ||
+    fun hasActiveSubscriptionIndicators(): Boolean {
+        if (isFreePlaceholderCode()) {
+            return valid && isActive
+        }
+        return valid ||
             isSubscribed ||
             isActive ||
             resolvedCode().isNotBlank() ||
             planType.equals("SUBSCRIBED", ignoreCase = true) ||
             status.trim().lowercase(Locale.US) in setOf("active", "subscribed")
+    }
 
     fun isAccountExplicitlyMissingInDb(): Boolean {
         val statusNorm = status.trim().lowercase(Locale.US)
@@ -1438,6 +1499,7 @@ data class SubscriptionApiResponse(
             serverUserId !in normalizedLocalUserIds
 
         if (hashMismatch || userMismatch) return true
+        if (hasBoundPhoneConflictWarning()) return true
         if (doesEnteredAccountMismatchServer(enteredAccountId, enteredAccountType)) return true
         if (isExplicitConflictResponse()) return true
 

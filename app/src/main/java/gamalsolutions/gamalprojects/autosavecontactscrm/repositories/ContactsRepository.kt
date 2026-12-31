@@ -315,10 +315,11 @@ class ContactsRepository(
                 normalized
             }
 
+            val formattedPhone = PhoneNumberUtils.formatForStorage(rawNumber).ifBlank { rawNumber }
             val candidateContact = Contact(
                 name = clientName,
                 phone = storagePhone,
-                originalPhone = rawNumber,
+                originalPhone = formattedPhone,
                 source = source,
                 isSyncedToPhone = false
             )
@@ -335,9 +336,9 @@ class ContactsRepository(
             val googleSyncEnabled = settingDao.getSetting("google_sync_enabled")?.value == "1"
             val gmailAccount = settingDao.getSetting("gmail_account")?.value ?: ""
             val isSynced = if (googleSyncEnabled && gmailAccount.isNotBlank()) {
-                nativeContacts.saveToGoogleContacts(context, clientName, rawNumber, gmailAccount)
+                nativeContacts.saveToGoogleContacts(context, clientName, formattedPhone, gmailAccount)
             } else {
-                nativeContacts.saveToNativeContacts(context, clientName, rawNumber)
+                nativeContacts.saveToNativeContacts(context, clientName, formattedPhone)
             }
 
             val finalContact = candidateContact.copy(

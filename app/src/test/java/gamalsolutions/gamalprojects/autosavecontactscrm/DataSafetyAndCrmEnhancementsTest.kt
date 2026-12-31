@@ -158,14 +158,14 @@ class DataSafetyAndCrmEnhancementsTest {
             title = "+967 777 111 222 (~ أحمد علي)"
         )
         assertNotNull(embedded)
-        assertEquals("967777111222", embedded?.phoneNumber)
+        assertEquals("+967777111222", embedded?.phoneNumber)
         assertEquals("أحمد علي", embedded?.pushName)
 
         val reversed = NotificationListenerServiceImpl.extractPhoneAndPushName(
             title = "~ Mohamed (+966 50 987 6543)"
         )
         assertNotNull(reversed)
-        assertEquals("966509876543", reversed?.phoneNumber)
+        assertEquals("+966509876543", reversed?.phoneNumber)
         assertEquals("Mohamed", reversed?.pushName)
 
         val purePhoneWithHint = NotificationListenerServiceImpl.extractPhoneAndPushName(
