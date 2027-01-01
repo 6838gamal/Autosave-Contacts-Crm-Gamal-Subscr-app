@@ -4,12 +4,12 @@ plugins {
     alias(libs.plugins.google.devtools.ksp)
     alias(libs.plugins.roborazzi)
     alias(libs.plugins.secrets)
+    // ✅ أضف kotlin-android إذا لم يكن موجودًا في libs.versions.toml
+    // alias(libs.plugins.kotlin.android)
 }
 
 android {
     namespace = "gamalsolutions.gamalprojects.autosavecontactscrm"
-
-    // ✅ تصحيح: استخدام الصيغة البسيطة بدلاً من block-based غير المستقرة
     compileSdk = 36
 
     defaultConfig {
@@ -18,12 +18,10 @@ android {
         targetSdk = 36
         versionCode = 5
         versionName = "0.0.2"
-
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
-        // ✅ تصحيح: إزالة التعليق عن الأسطر لتفعيل التوقيع
         create("release") {
             val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
             storeFile = file(keystorePath)
@@ -41,7 +39,6 @@ android {
 
     buildTypes {
         release {
-            // ✅ تصحيح: إزالة التعليق لربط توقيع release فعليًا
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
@@ -49,23 +46,18 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // ملاحظة: isCrunchPngs محذوف لأنه deprecated في AGP الحديث
         }
         debug {
             signingConfig = signingConfigs.getByName("debugConfig")
         }
     }
 
-    // ✅ تصحيح: الترقية إلى Java 17 بدلاً من 11
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    // ✅ تصحيح: إضافة kotlinOptions لضمان توافق bytecode
-    kotlinOptions {
-        jvmTarget = "17"
-    }
+    // ❌ أُزيل kotlinOptions من هنا (لم يعد مدعومًا)
 
     buildFeatures {
         compose = true
@@ -77,14 +69,15 @@ android {
             isIncludeAndroidResources = true
         }
     }
-
-    // ✅ اختياري: إذا أردت تقليل حجم الحزمة (لا يوجد native libs حاليًا)
-    // ndk {
-    //     abiFilters += listOf("arm64-v8a")
-    // }
 }
 
-// Configure the Secrets Gradle Plugin to use .env and .env.example files
+// ✅ الحل الحديث: compilerOptions خارج android
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
 secrets {
     propertiesFileName = ".env"
     defaultPropertiesFileName = ".env.example"
