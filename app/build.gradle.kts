@@ -4,8 +4,6 @@ plugins {
     alias(libs.plugins.google.devtools.ksp)
     alias(libs.plugins.roborazzi)
     alias(libs.plugins.secrets)
-    // ✅ أضف kotlin-android إذا لم يكن موجودًا في libs.versions.toml
-    // alias(libs.plugins.kotlin.android)
 }
 
 android {
@@ -23,23 +21,25 @@ android {
 
     signingConfigs {
         create("release") {
-            val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
-            storeFile = file(keystorePath)
-            storePassword = System.getenv("STORE_PASSWORD")
-            keyAlias = System.getenv("KEY_ALIAS") ?: "upload"
-            keyPassword = System.getenv("KEY_PASSWORD")
+            val keystorePath = System.getenv("KEYSTORE_PATH")
+            if (keystorePath != null && file(keystorePath).exists()) {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("STORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            } else {
+                logger.warn("⚠️ KEYSTORE_PATH not set or file missing — release APK will be unsigned")
+            }
         }
-        create("debugConfig") {
-            storeFile = file("${rootDir}/debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
-        }
+        // ملاحظة: نستخدم signingConfigs.debug الافتراضي من AGP (لا حاجة لـ debugConfig)
     }
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("release")
+            val keystorePath = System.getenv("KEYSTORE_PATH")
+            if (keystorePath != null && file(keystorePath).exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -48,7 +48,7 @@ android {
             )
         }
         debug {
-            signingConfig = signingConfigs.getByName("debugConfig")
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
@@ -56,8 +56,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-
-    // ❌ أُزيل kotlinOptions من هنا (لم يعد مدعومًا)
 
     buildFeatures {
         compose = true
@@ -71,13 +69,16 @@ android {
     }
 }
 
-// ✅ الحل الحديث: compilerOptions خارج android
+// ✅ الحل الحديث لـ jvmTarget (kotlinOptions لم يعد مدعومًا داخل android)
 kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        // لتقليل تحذيرات Kotlin 2.x حول annotation targets
+        freeCompilerArgs.add("-Xannotation-default-target=param-property")
     }
 }
 
+// Configure the Secrets Gradle Plugin to use .env and .env.example files
 secrets {
     propertiesFileName = ".env"
     defaultPropertiesFileName = ".env.example"
