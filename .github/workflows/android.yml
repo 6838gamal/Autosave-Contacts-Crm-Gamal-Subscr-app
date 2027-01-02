@@ -78,14 +78,15 @@ jobs:
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           set -euo pipefail
           KEYSTORE_PATH="$RUNNER_TEMP/release-keystore.jks"
           echo "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > "$KEYSTORE_PATH"
           ls -lh "$KEYSTORE_PATH"
-          # التحقق من صحة keystore
-          keytool -list -keystore "$KEYSTORE_PATH" -storepass "$STORE_PASSWORD" > /dev/null
-          echo "✅ keystore صالح: $KEYSTORE_PATH"
+          # التحقق من صحة keystore ووجود الـ alias
+          keytool -list -keystore "$KEYSTORE_PATH" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" > /dev/null
+          echo "✅ keystore صالح والـ alias موجود: $KEY_ALIAS"
           echo "KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
 
       # ═══════════════════════════════════════════════════════
@@ -221,9 +222,20 @@ jobs:
           fi
 
           echo ""
-          echo "── التحقق من التوقيع الرقمي النهائي ──"
+          echo "── فحص بيانات التطبيق والأذونات (aapt2) ──"
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           BUILD_TOOLS=$(find "$SDK_ROOT/build-tools" -maxdepth 1 -mindepth 1 | sort -V | tail -n 1 || true)
+          if [ -n "$BUILD_TOOLS" ] && [ -x "$BUILD_TOOLS/aapt2" ]; then
+            echo "── badging ──"
+            "$BUILD_TOOLS/aapt2" dump badging "$APK" 2>/dev/null | grep -E "package:|application-label:|application-icon-|sdkVersion:|targetSdkVersion:" | head -20 || true
+            echo "── permissions ──"
+            "$BUILD_TOOLS/aapt2" dump permissions "$APK" 2>/dev/null || true
+          else
+            echo "⚠️ تعذر العثور على aapt2"
+          fi
+
+          echo ""
+          echo "── التحقق من التوقيع الرقمي النهائي ──"
           if [ -n "$BUILD_TOOLS" ] && [ -x "$BUILD_TOOLS/apksigner" ]; then
             "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/final_signer.txt"
             if grep -qi "Android Debug" "$RUNNER_TEMP/final_signer.txt"; then
@@ -295,3 +307,11 @@ jobs:
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
+
+      # ═══════════════════════════════════════════════════════
+      # 8) تنظيف ملف keystore المؤقت بعد البناء
+      # ═══════════════════════════════════════════════════════
+      - name: 🧹 Cleanup temporary keystore
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/release-keystore.jks" "$RUNNER_TEMP/verify.txt" "$RUNNER_TEMP/final_signer.txt"
