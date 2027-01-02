@@ -61,7 +61,7 @@ class SubscriptionHourlyRefreshTest {
     }
 
     @Test
-    fun `schedule registers persisted hourly network-constrained silent refresh job`() {
+    fun `schedule registers non-persisted hourly network-constrained silent refresh job`() {
         val scheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
         scheduler.cancel(SubscriptionRefreshJobService.JOB_ID)
 
@@ -70,7 +70,7 @@ class SubscriptionHourlyRefreshTest {
         assertNotNull(job)
         assertEquals(60L * 60_000L, job!!.intervalMillis)
         assertEquals(JobInfo.NETWORK_TYPE_ANY, job.networkType)
-        assertTrue(job.isPersisted)
+        assertFalse(job.isPersisted)
 
         // Calling schedule again stays idempotent
         SubscriptionRefreshJobService.schedule(context)

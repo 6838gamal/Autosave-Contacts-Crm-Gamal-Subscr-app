@@ -35,13 +35,11 @@ class NotificationListenerServiceImpl : NotificationListenerService() {
         val db = AppDatabase.getDatabase(this)
         repo = ContactsRepository(db)
         Log.d("NotificationListener", "Notification Listener Service Created")
-        AutoSaveForegroundService.startIfEnabled(applicationContext)
     }
 
     override fun onListenerConnected() {
         super.onListenerConnected()
         Log.d("NotificationListener", "Notification Listener Connected")
-        AutoSaveForegroundService.startIfEnabled(applicationContext)
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {

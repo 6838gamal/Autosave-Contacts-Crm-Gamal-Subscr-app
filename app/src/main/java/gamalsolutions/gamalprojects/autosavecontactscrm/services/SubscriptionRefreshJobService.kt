@@ -101,7 +101,7 @@ class SubscriptionRefreshJobService : JobService() {
                 if (existing != null &&
                     existing.intervalMillis == REFRESH_INTERVAL_MS &&
                     existing.networkType == JobInfo.NETWORK_TYPE_ANY &&
-                    existing.isPersisted
+                    !existing.isPersisted
                 ) {
                     return
                 }
@@ -109,7 +109,7 @@ class SubscriptionRefreshJobService : JobService() {
                 val jobInfo = JobInfo.Builder(JOB_ID, component)
                     .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                     .setPeriodic(REFRESH_INTERVAL_MS)
-                    .setPersisted(true)
+                    .setPersisted(false)
                     .build()
                 scheduler.schedule(jobInfo)
             } catch (t: Throwable) {

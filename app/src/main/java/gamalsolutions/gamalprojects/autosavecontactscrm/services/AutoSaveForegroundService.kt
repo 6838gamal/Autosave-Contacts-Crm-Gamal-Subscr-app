@@ -142,41 +142,22 @@ class AutoSaveForegroundService : Service() {
         fun start(context: Context) {
             val appContext = context.applicationContext
             setMonitoringEnabled(appContext, true)
-            startServiceInternal(appContext)
+            isRunning = true
+            NotificationHelper.createNotificationChannels(appContext)
         }
 
         fun startIfEnabled(context: Context) {
             val appContext = context.applicationContext
-            if (isMonitoringEnabled(appContext) && !isRunning) {
-                startServiceInternal(appContext)
-            }
-        }
-
-        private fun startServiceInternal(appContext: Context) {
-            try {
+            if (isMonitoringEnabled(appContext)) {
+                isRunning = true
                 NotificationHelper.createNotificationChannels(appContext)
-                val intent = Intent(appContext, AutoSaveForegroundService::class.java)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    appContext.startForegroundService(intent)
-                } else {
-                    appContext.startService(intent)
-                }
-            } catch (e: Exception) {
-                Log.e("ForegroundService", "Cannot start foreground service due to OS restrictions: ${e.message}", e)
             }
         }
 
         fun stop(context: Context) {
             val appContext = context.applicationContext
             setMonitoringEnabled(appContext, false)
-            try {
-                val intent = Intent(appContext, AutoSaveForegroundService::class.java).apply {
-                    action = ACTION_STOP_SERVICE
-                }
-                appContext.startService(intent)
-            } catch (e: Exception) {
-                Log.e("ForegroundService", "Cannot stop foreground service: ${e.message}", e)
-            }
+            isRunning = false
         }
     }
 }
